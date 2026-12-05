@@ -152,6 +152,12 @@ internal record PluginManifest : IPluginManifest
     public string? Dip17Channel { get; set; }
 
     /// <summary>
+    /// Gets a value that indicates the AI Usage disclosed by the plugin author.
+    /// </summary>
+    [JsonProperty]
+    public AIDisclosure? AIDisclosure { get; init; }
+
+    /// <summary>
     /// Gets or sets the assembly version of the plugin's testing variant.
     /// </summary>
     [Api16ToDo("Move to RemotePluginManifest")]
