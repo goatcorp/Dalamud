@@ -66,3 +66,4 @@
 #*.RTF   diff=astextplain
 
 imgui/**/Generated/**/*.cs linguist-generated=true
+lib/** linguist-vendored
