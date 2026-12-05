@@ -106,6 +106,11 @@ public interface IPluginManifest
     /// </summary>
     string? IconUrl { get; }
 
+    /// <summary>
+    /// Gets the AI disclosure data.
+    /// </summary>
+    AIDisclosure? AIDisclosure { get; }
+
 #pragma warning disable SA1600
 #pragma warning disable SA1516
     [Api16ToDo("Remove from public API, testing plugins don't have this information in the local manifest")]
