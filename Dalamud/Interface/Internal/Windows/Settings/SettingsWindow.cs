@@ -346,7 +346,7 @@ internal sealed class SettingsWindow : Window
             if (ImGui.Button(Locs.DisclosureModal_No, btnSize))
             {
                 var configuration = Service<DalamudConfiguration>.Get();
-                configuration.AIFilterLevelPreference = AIUsageCode.Assist;
+                configuration.AIFilterLevelPreference = AIUsageCode.Pair;
                 configuration.AIFilterAssets = true;
                 configuration.QueueSave();
                 ImGui.CloseCurrentPopup();
@@ -390,7 +390,7 @@ internal sealed class SettingsWindow : Window
 
         public static string DisclosureModal_No => Loc.Localize("No", "No");
 
-        public static string DisclosureModal_NoTooltip => Loc.Localize("InstallerAIDisclosureNoTooltip", "Hide all plugins with higher than assist or any assets.");
+        public static string DisclosureModal_NoTooltip => Loc.Localize("InstallerAIDisclosureNoTooltip", "Hide all plugins with higher than Pair or any assets.");
 
         public static string DisclosureModal_YesHintText => Loc.Localize("InstallerAIDisclosureYesHint", "See all plugins, no matter what.");
 
