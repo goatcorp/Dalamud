@@ -2538,7 +2538,15 @@ internal class PluginInstallerWindow : Window, IDisposable
         }
         else if (flags.HasFlag(PluginHeaderFlags.AIFiltered))
         {
-            ImGui.TextColoredWrapped(ImGuiColors.ErrorForeground, $"{Locs.AIFilter_Notice} {manifest.AIDisclosure.Code}");
+            var level = manifest.AIDisclosure is null ? "unknown" : manifest.AIDisclosure?.Code;
+            ImGui.TextColoredWrapped(ImGuiColors.WarningForeground, $"{Locs.AIFilter_Notice} {level}");
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            {
+                using (ImRaii.Tooltip())
+                {
+                    ImGui.Text(Locs.AIFilter_Tooltip);
+                }
+            }
         }
 
         ImGui.SetCursorPosX(cursor.X);
@@ -2660,7 +2668,7 @@ internal class PluginInstallerWindow : Window, IDisposable
                                   !isOutdated &&
                                   !isIncompatible;
 
-        var isAIFiltered = this.IsManifestAIFiltered(manifest);
+        var isAIFiltered = true; // this.IsManifestAIFiltered(manifest);
 
         var flags = PluginHeaderFlags.None;
 
@@ -2673,7 +2681,6 @@ internal class PluginInstallerWindow : Window, IDisposable
             else
             {
                 // return since the plugin should be filtered entirely
-                Log.Debug($"Skipping {manifest.Name} due to AI filtering settings. Disclosed code: {manifest.AIDisclosure.Code} assets: {manifest.AIDisclosure.Assets} - Preferences: code: {configuration.AIFilterLevelPreference} assets: {configuration.AIFilterAssets}");
                 return;
             }
         }
@@ -4892,7 +4899,10 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         #region AI Filter
         public static string AIFilter_Notice =>
-            Loc.Localize("AIFilter_Notice", "This plugin is normally filtered but matches your search. Plugin has:");
+            Loc.Localize("AIFilter_Notice", "This plugin hidden due to your set AI filtering level. Plugin has:");
+
+        public static string AIFilter_Tooltip =>
+            Loc.Localize("AIFilter_Tooltip", "Review your current filtering preferences in Dalamud Settings to unfilter.");
         #endregion
     }
 }

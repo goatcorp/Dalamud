@@ -93,7 +93,8 @@ internal sealed class SettingsTabGeneral : SettingsTab
 
         new SliderSettingsEntry<AIUsageCode>(
             LazyLoc.Localize("DalamudSettingsAIFilter", "AI Filtering Level"),
-            LazyLoc.Localize("DalamudSettingsAIFilterHint", "Select the maximum level of AI usage allowed in the plugin before hiding them."),
+            LazyLoc.Localize("DalamudSettingsAIFilterHint", "Select the level of AI usage in a verified plugin that should be hidden. All verified plugins are subject to Dalamud's AI Usage Policy.\n" +
+                "Note: Custom repository plugins may not report their AI usage accurately."),
             c => c.AIFilterLevelPreference ?? AIUsageCode.None,
             (v, c) => c.AIFilterLevelPreference = v,
             fallbackValue: AIUsageCode.None)
