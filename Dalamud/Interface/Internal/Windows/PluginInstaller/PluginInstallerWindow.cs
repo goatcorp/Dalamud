@@ -21,6 +21,7 @@ using Dalamud.Interface.Colors;
 using Dalamud.Interface.Components;
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.ImGuiNotification.Internal;
+using Dalamud.Interface.Internal.Windows.Data.Widgets;
 using Dalamud.Interface.Textures.Internal;
 using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Interface.Utility;
@@ -234,6 +235,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         IsOrphan = 1 << 6,
         IsTesting = 1 << 7,
         IsIncompatible = 1 << 8,
+        AIFiltered = 1 << 9,
     }
 
     private enum InstalledPluginListFilter
@@ -343,7 +345,6 @@ internal class PluginInstallerWindow : Window, IDisposable
     public override void Draw()
     {
         using var scope = this.listLock.EnterScope();
-
         this.DrawHeader();
         this.DrawPluginCategories();
         this.DrawFooter();
@@ -2237,6 +2238,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         var startCursor = ImGui.GetCursorPos();
 
+        ImGui.BeginDisabled(flags.HasFlag(PluginHeaderFlags.AIFiltered));
         if (flags.HasFlag(PluginHeaderFlags.IsTesting))
         {
             void DrawCautionTape(Vector2 position, Vector2 size, float stripeWidth, float skewAmount)
@@ -2534,6 +2536,18 @@ internal class PluginInstallerWindow : Window, IDisposable
             ImGui.TextWrapped(Locs.PluginBody_LoadFailed);
             ImGui.PopStyleColor();
         }
+        else if (flags.HasFlag(PluginHeaderFlags.AIFiltered))
+        {
+            var level = manifest.AIDisclosure is null ? "unknown" : manifest.AIDisclosure?.Code;
+            ImGui.TextColoredWrapped(ImGuiColors.WarningForeground, $"{Locs.AIFilter_Notice} {level}");
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            {
+                using (ImRaii.Tooltip())
+                {
+                    ImGui.Text(Locs.AIFilter_Tooltip);
+                }
+            }
+        }
 
         ImGui.SetCursorPosX(cursor.X);
 
@@ -2557,6 +2571,8 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         startCursor.Y += sectionSize;
         ImGui.SetCursorPos(startCursor);
+
+        ImGui.EndDisabled();
 
         return isOpen;
     }
@@ -2652,6 +2668,23 @@ internal class PluginInstallerWindow : Window, IDisposable
                                   !isOutdated &&
                                   !isIncompatible;
 
+        var isAIFiltered = true; // this.IsManifestAIFiltered(manifest);
+
+        var flags = PluginHeaderFlags.None;
+
+        if (isAIFiltered)
+        {
+            if (!this.searchText.IsNullOrEmpty() && !configuration.AIFilterFromSearch)
+            {
+                flags |= PluginHeaderFlags.AIFiltered;
+            }
+            else
+            {
+                // return since the plugin should be filtered entirely
+                return;
+            }
+        }
+
         // Check for valid versions
         if ((useTesting && manifest.TestingAssemblyVersion == null) || manifest.AssemblyVersion == null)
         {
@@ -2684,8 +2717,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         var isThirdParty = manifest.SourceRepo.IsThirdParty;
 
         ImGui.PushID($"available{index}{manifest.InternalName}");
-
-        var flags = PluginHeaderFlags.None;
+        
         if (isThirdParty)
             flags |= PluginHeaderFlags.IsThirdParty;
         if (!wasSeen)
@@ -4104,6 +4136,12 @@ internal class PluginInstallerWindow : Window, IDisposable
         return this.GetManifestSearchScore(manifest) < 1;
     }
 
+    private bool IsManifestAIFiltered(IPluginManifest manifest)
+    {
+        var config = Service<DalamudConfiguration>.Get();
+        return manifest.AIDisclosure.AIUsageScore > config.AIFilterLevelPreference || (manifest.AIDisclosure.Assets && config.AIFilterAssets);
+    }
+
     private int GetManifestSearchScore(IPluginManifest manifest)
     {
         var searchString = this.searchText.ToLowerInvariant();
@@ -4857,6 +4895,14 @@ internal class PluginInstallerWindow : Window, IDisposable
                                                                "Please make absolutely sure that you only install plugins from developers you trust.\n\n" +
                                                                "You will not receive support for plugins installed from custom repositories on the XIVLauncher & Dalamud server.");
 
+        #endregion
+
+        #region AI Filter
+        public static string AIFilter_Notice =>
+            Loc.Localize("AIFilter_Notice", "This plugin hidden due to your set AI filtering level. Plugin has:");
+
+        public static string AIFilter_Tooltip =>
+            Loc.Localize("AIFilter_Tooltip", "Review your current filtering preferences in Dalamud Settings to unfilter.");
         #endregion
     }
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Numerics;
 
@@ -13,7 +14,7 @@ using Dalamud.Interface.ManagedFontAtlas.Internals;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
-using Dalamud.Utility;
+using Dalamud.Plugin.Internal.Types;
 
 namespace Dalamud.Interface.Internal.Windows.Settings;
 
@@ -188,6 +189,13 @@ internal sealed class SettingsWindow : Window
             if (!ImGui.IsKeyDown(ImGuiKey.ModShift))
                 this.IsOpen = false;
         }
+
+        if (Service<DalamudConfiguration>.Get().AIFilterLevelPreference == null)
+        {
+            ImGui.OpenPopup(Locs.DisclosureModal_Title);
+        }
+
+        this.DrawAIDisclosureModal();
     }
 
     private void DrawTabs()
@@ -314,5 +322,80 @@ internal sealed class SettingsWindow : Window
     {
         this.WindowName = Title;
         this.setActiveTab = this.CurrentlyOpenTab;
+    }
+
+    private void DrawAIDisclosureModal()
+    {
+        var modalTitle = Locs.DisclosureModal_Title;
+        ImGui.SetNextWindowPos(ImGui.GetMainViewport().GetCenter(), ImGuiCond.Appearing, new Vector2(0.5f, 0.5f));
+        if (ImGui.BeginPopupModal(modalTitle, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.Modal))
+        {
+            ImGui.Text(Locs.DisclosureModal_Question);
+            ImGuiHelpers.ScaledIndent(ImGui.GetWindowWidth() * .1f);
+            var btnSize = new Vector2(150 * ImGuiHelpers.GlobalScale, 50 * ImGuiHelpers.GlobalScale);
+            if (ImGui.Button(Locs.DisclosureModal_Yes, btnSize))
+            {
+                var configuration = Service<DalamudConfiguration>.Get();
+                configuration.AIFilterLevelPreference = AIUsageCode.None;
+                configuration.AIFilterAssets = false;
+                configuration.QueueSave();
+                ImGui.CloseCurrentPopup();
+            }
+
+            ImGui.SameLine(0f, 20f * ImGuiHelpers.GlobalScale);
+            if (ImGui.Button(Locs.DisclosureModal_No, btnSize))
+            {
+                var configuration = Service<DalamudConfiguration>.Get();
+                configuration.AIFilterLevelPreference = AIUsageCode.Pair;
+                configuration.AIFilterAssets = true;
+                configuration.QueueSave();
+                ImGui.CloseCurrentPopup();
+            }
+
+            if (ImGui.IsItemHovered())
+            {
+                using (ImRaii.Tooltip())
+                {
+                    ImGui.Text(Locs.DisclosureModal_NoTooltip);
+                }
+            }
+
+            ImGui.TextColored(ImGuiColors.DalamudGrey, Locs.DisclosureModal_YesHintText);
+            ImGui.SameLine(0f, 20f * ImGuiHelpers.GlobalScale);
+            ImGui.TextColored(ImGuiColors.DalamudGrey, Locs.DisclosureModal_NoHintText);
+            var buttonWidth = ImGui.CalcTextSize(Locs.DisclosureModal_MoreChoiceButton).X + (ImGui.GetStyle().FramePadding.X + 2f);
+            ImGuiHelpers.CenterCursorFor(buttonWidth);
+            if (ImGui.Button(Locs.DisclosureModal_MoreChoiceButton))
+            {
+                var configuration = Service<DalamudConfiguration>.Get();
+                configuration.AIFilterLevelPreference = AIUsageCode.None;
+                configuration.QueueSave();
+                var iface = Service<DalamudInterface>.Get();
+                iface.OpenSettingsTo(SettingsOpenKind.General);
+                ImGui.CloseCurrentPopup();
+            }
+
+            ImGui.EndPopup();
+        }
+    }
+
+    [SuppressMessage("StyleCop.CSharp.DocumentationRules", "SA1600:Elements should be documented", Justification = "Locs")]
+    internal static class Locs
+    {
+        public static string DisclosureModal_Title => Loc.Localize("InstallerAIDisclosureTitle", "Make a choice about AI");
+
+        public static string DisclosureModal_Question => Loc.Localize("InstallerAIDisclosureQuestion", "Do you wish to show plugins in the installer that used generative AI in their development?");
+
+        public static string DisclosureModal_Yes => Loc.Localize("Yes", "Yes");
+
+        public static string DisclosureModal_No => Loc.Localize("No", "No");
+
+        public static string DisclosureModal_NoTooltip => Loc.Localize("InstallerAIDisclosureNoTooltip", "Hide all plugins with higher than Pair or any assets.");
+
+        public static string DisclosureModal_YesHintText => Loc.Localize("InstallerAIDisclosureYesHint", "See all plugins, no matter what.");
+
+        public static string DisclosureModal_NoHintText => Loc.Localize("InstallerAIDisclosureNoHint", "Hides certain plugins.");
+
+        public static string DisclosureModal_MoreChoiceButton => Loc.Localize("InstallerAIDisclosureMoreChoice", "Make more detailed choices");
     }
 }
