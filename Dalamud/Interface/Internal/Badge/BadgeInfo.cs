@@ -8,6 +8,7 @@ namespace Dalamud.Interface.Internal.Badge;
 /// </summary>
 /// <param name="Name">Name of the badge.</param>
 /// <param name="Description">Description of the badge.</param>
+/// <param name="Artist">Name of the artist or null.</param>
 /// <param name="IconIndex">Icon index.</param>
 /// <param name="IconBounds">Non-transparent area of the icon in pixels.</param>
 /// <param name="UnlockSha256">Sha256 hash of the unlock password.</param>
@@ -15,6 +16,7 @@ namespace Dalamud.Interface.Internal.Badge;
 internal record BadgeInfo(
     Func<string> Name,
     Func<string> Description,
+    string? Artist,
     int IconIndex,
     Rectangle IconBounds,
     string UnlockSha256,

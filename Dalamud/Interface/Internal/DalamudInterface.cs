@@ -700,7 +700,7 @@ internal class DalamudInterface : IInternalDisposableService
             "###TitleScreenBadgeWindow"u8,
             ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoMove |
             ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoBringToFrontOnFocus |
-            ImGuiWindowFlags.NoNav);
+            ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoScrollbar);
 
         var badgeAtlas = Service<DalamudAssetManager>.Get().GetDalamudTextureWrap(DalamudAsset.BadgeAtlas);
         var badgeSize = ImGuiHelpers.GlobalScale * 80;
@@ -711,7 +711,14 @@ internal class DalamudInterface : IInternalDisposableService
         var spacing = ImGuiHelpers.GlobalScale * 45;
         const float margin = 60f;
         const float tooltipIconScale = 0.5f;
-        var startPos = vp.Pos + new Vector2(vp.Size.X - margin, margin);
+
+        var corner = this.configuration.TitleScreenBadgeCorner;
+        var isLeft = corner is BadgeCorner.TopLeft or BadgeCorner.BottomLeft;
+        var isTop = corner is BadgeCorner.TopLeft or BadgeCorner.TopRight;
+        var startPos = new Vector2(
+            isLeft ? margin : vp.Size.X - margin - badgeSize,
+            isTop ? margin : vp.Size.Y - margin - badgeSize);
+        var step = isLeft ? badgeSize + spacing : -(badgeSize + spacing);
 
         // Use the mouse position in screen space for hover detection because the usual ImGui hover checks
         // don't work with this full-viewport overlay window setup.
@@ -721,7 +728,6 @@ internal class DalamudInterface : IInternalDisposableService
         {
             var uvs = badge.GetIconUv(badgeAtlas.Width, badgeAtlas.Height);
 
-            startPos.X -= badgeSize;
             ImGui.SetCursorPos(startPos - overhang);
             ImGui.Image(badgeAtlas.Handle, iconSize, uvs.Uv0, uvs.Uv1);
 
@@ -729,8 +735,7 @@ internal class DalamudInterface : IInternalDisposableService
             var badgeMin = ImGui.GetItemRectMin() + overhang;
             var badgeMax = ImGui.GetItemRectMax() - overhang;
 
-            // add spacing to the left for the next badge
-            startPos.X -= spacing;
+            startPos.X += step;
 
             // Manual hit test using mouse position
             if (mouse.X >= badgeMin.X && mouse.X <= badgeMax.X && mouse.Y >= badgeMin.Y && mouse.Y <= badgeMax.Y)
@@ -746,6 +751,11 @@ internal class DalamudInterface : IInternalDisposableService
                 var previewSize = (trimmed.Uv1 - trimmed.Uv0) * badgeAtlas.Size * tooltipIconScale;
                 ImGui.Separator();
                 ImGui.Image(badgeAtlas.Handle, previewSize, trimmed.Uv0, trimmed.Uv1);
+
+                if (!string.IsNullOrEmpty(badge.Artist))
+                {
+                    ImGui.TextColored(ImGuiColors.DalamudGrey, string.Format(Loc.Localize("DalamudBadgeArtist", "Art by {0}"), badge.Artist));
+                }
 
                 ImGui.EndTooltip();
             }
