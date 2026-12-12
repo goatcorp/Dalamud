@@ -704,8 +704,13 @@ internal class DalamudInterface : IInternalDisposableService
 
         var badgeAtlas = Service<DalamudAssetManager>.Get().GetDalamudTextureWrap(DalamudAsset.BadgeAtlas);
         var badgeSize = ImGuiHelpers.GlobalScale * 80;
-        var spacing = ImGuiHelpers.GlobalScale * 10;
+
+        var iconSize = BadgeInfo.GetIconSize(badgeSize);
+        var overhang = (iconSize - new Vector2(badgeSize)) / 2;
+
+        var spacing = ImGuiHelpers.GlobalScale * 45;
         const float margin = 60f;
+        const float tooltipIconScale = 0.5f;
         var startPos = vp.Pos + new Vector2(vp.Size.X - margin, margin);
 
         // Use the mouse position in screen space for hover detection because the usual ImGui hover checks
@@ -717,12 +722,12 @@ internal class DalamudInterface : IInternalDisposableService
             var uvs = badge.GetIconUv(badgeAtlas.Width, badgeAtlas.Height);
 
             startPos.X -= badgeSize;
-            ImGui.SetCursorPos(startPos);
-            ImGui.Image(badgeAtlas.Handle, new Vector2(badgeSize), uvs.Uv0, uvs.Uv1);
+            ImGui.SetCursorPos(startPos - overhang);
+            ImGui.Image(badgeAtlas.Handle, iconSize, uvs.Uv0, uvs.Uv1);
 
-            // Get the actual screen-space bounds of the image we just drew
-            var badgeMin = ImGui.GetItemRectMin();
-            var badgeMax = ImGui.GetItemRectMax();
+            // Get the actual screen-space bounds of the badge body we just drew
+            var badgeMin = ImGui.GetItemRectMin() + overhang;
+            var badgeMax = ImGui.GetItemRectMax() - overhang;
 
             // add spacing to the left for the next badge
             startPos.X -= spacing;
@@ -736,6 +741,12 @@ internal class DalamudInterface : IInternalDisposableService
                 ImGui.Separator();
                 ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, badge.Description());
                 ImGui.PopTextWrapPos();
+
+                var trimmed = badge.GetTrimmedIconUv(badgeAtlas.Size);
+                var previewSize = (trimmed.Uv1 - trimmed.Uv0) * badgeAtlas.Size * tooltipIconScale;
+                ImGui.Separator();
+                ImGui.Image(badgeAtlas.Handle, previewSize, trimmed.Uv0, trimmed.Uv1);
+
                 ImGui.EndTooltip();
             }
         }

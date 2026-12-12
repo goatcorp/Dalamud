@@ -87,13 +87,13 @@ internal sealed class SettingsTabBadge : SettingsTab
         foreach (var badge in haveBadges)
         {
             var uvs = badge.GetIconUv(badgeTexture.Width, badgeTexture.Height);
-            var sectionSize = ImGuiHelpers.GlobalScale * 66;
+            var iconSize = BadgeInfo.GetIconSize(ImGuiHelpers.GlobalScale * 64);
+            var sectionSize = iconSize.Y + (ImGuiHelpers.GlobalScale * 2);
 
             var startCursor = ImGui.GetCursorPos();
 
             ImGui.SetCursorPos(startCursor);
 
-            var iconSize = ImGuiHelpers.ScaledVector2(64, 64);
             var cursorBeforeImage = ImGui.GetCursorPos();
             var rectOffset = ImGui.GetWindowContentRegionMin() + ImGui.GetWindowPos();
 
