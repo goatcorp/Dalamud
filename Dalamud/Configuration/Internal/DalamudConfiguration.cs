@@ -12,6 +12,7 @@ using Dalamud.Game.Text;
 using Dalamud.Interface;
 using Dalamud.Interface.FontIdentifier;
 using Dalamud.Interface.Internal;
+using Dalamud.Interface.Internal.Badge;
 using Dalamud.Interface.Internal.ReShadeHandling;
 using Dalamud.Interface.Style;
 using Dalamud.Interface.Windowing.Persistence;
@@ -544,6 +545,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets a value indicating whether badges should be shown on the title screen.
     /// </summary>
     public bool ShowBadgesOnTitleScreen { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the corner of the title screen that badges are shown from.
+    /// </summary>
+    public BadgeCorner TitleScreenBadgeCorner { get; set; } = BadgeCorner.TopRight;
 
     /// <summary>
     /// Load a configuration from the provided path.
