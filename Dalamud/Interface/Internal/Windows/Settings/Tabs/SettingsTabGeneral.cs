@@ -112,10 +112,10 @@ internal sealed class SettingsTabGeneral : SettingsTab
             FriendlyEnumDescriptionGetter = x => x switch
             {
                 AIUsageCode.None => LazyLoc.Localize("DalamudSettingsAIPreference_None", "No plugins are hidden.").ToString(),
-                AIUsageCode.Hint => LazyLoc.Localize("DalamudSettingsAIPreference_Hint", "AI autocomplete or inline suggestions only. The human writes all code; AI occasionally completes a line or block.").ToString(),
-                AIUsageCode.Assist => LazyLoc.Localize("DalamudSettingsAIPreference_Assist", "Human-led. AI is used on demand for specific tasks (generating a function, explaining code, drafting a test) but does not drive the work.").ToString(),
-                AIUsageCode.Pair => LazyLoc.Localize("DalamudSettingsAIPreference_Pair", "Active human-AI collaboration throughout. Contribution is roughly equal.").ToString(),
-                AIUsageCode.Copilot => LazyLoc.Localize("DalamudSettingsAIPreference_Copilot", "AI implements while the human plans and reviews. The human defines what to build and validates the output, but the AI does most of the writing.").ToString(),
+                AIUsageCode.Hint => LazyLoc.Localize("DalamudSettingsAIPreference_Hint", "AI was used to finish code written by the author in full (like auto-complete).").ToString(),
+                AIUsageCode.Assist => LazyLoc.Localize("DalamudSettingsAIPreference_Assist", "AI was used to complete some part of a feature i.e. \"make a function that draws a circle for <feature>.\"").ToString(),
+                AIUsageCode.Pair => LazyLoc.Localize("DalamudSettingsAIPreference_Pair", "AI was used to complete a whole feature i.e. \"make <feature> for my plugin.\"").ToString(),
+                AIUsageCode.Copilot => LazyLoc.Localize("DalamudSettingsAIPreference_Copilot", "AI was used to create the whole plugin with human intervention i.e. \"make a plugin that does <task>.\"").ToString(),
                 AIUsageCode.Auto => LazyLoc.Localize("DalamudSettingsAIPreference_All", "All plugins using AI are hidden. Verified plugins are required to disclose AI usage above the \"Hint\" standard.").ToString(),
                 _ => "<invalid>",
             },
