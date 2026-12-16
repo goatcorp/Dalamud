@@ -19,6 +19,7 @@ using Dalamud.IoC.Internal;
 using Dalamud.Logging.Internal;
 using Dalamud.Plugin.Internal.AutoUpdate;
 using Dalamud.Plugin.Internal.Profiles;
+using Dalamud.Plugin.Internal.Types;
 using Dalamud.Storage;
 using Dalamud.Utility;
 
@@ -549,6 +550,21 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets the corner of the title screen that badges are shown from.
     /// </summary>
     public BadgeCorner TitleScreenBadgeCorner { get; set; } = BadgeCorner.TopRight;
+
+    /// <summary>
+    /// Gets or sets a value indicating the level of AI that should be filtered.
+    /// </summary>
+    public AIUsageCode? AIFilterLevelPreference { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether plugins with AI-generated assets should be filtered.
+    /// </summary>
+    public bool AIFilterAssets { get; set; } = false;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether search will show plugins regardless of AI filtering preference.
+    /// </summary>
+    public bool AIFilterFromSearch { get; set; } = false;
 
     /// <summary>
     /// Load a configuration from the provided path.
