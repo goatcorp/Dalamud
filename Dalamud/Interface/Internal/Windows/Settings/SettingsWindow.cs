@@ -328,7 +328,7 @@ internal sealed class SettingsWindow : Window
     {
         var modalTitle = Locs.DisclosureModal_Title;
         ImGui.SetNextWindowPos(ImGui.GetMainViewport().GetCenter(), ImGuiCond.Appearing, new Vector2(0.5f, 0.5f));
-        if (ImGui.BeginPopupModal(modalTitle, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.Modal))
+        if (ImRaii.PopupModal(modalTitle, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.Modal))
         {
             ImGui.Text(Locs.DisclosureModal_Question);
             ImGuiHelpers.ScaledIndent(ImGui.GetWindowWidth() * .1f);
@@ -374,8 +374,6 @@ internal sealed class SettingsWindow : Window
                 iface.OpenSettingsTo(SettingsOpenKind.General);
                 ImGui.CloseCurrentPopup();
             }
-
-            ImGui.EndPopup();
         }
     }
 
