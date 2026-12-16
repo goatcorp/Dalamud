@@ -2237,341 +2237,340 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         var startCursor = ImGui.GetCursorPos();
 
-        using (ImRaii.Disabled(flags.HasFlag(PluginHeaderFlags.AIFiltered)))
+        using var disabled = ImRaii.Disabled(flags.HasFlag(PluginHeaderFlags.AIFiltered));
+
+        if (flags.HasFlag(PluginHeaderFlags.IsTesting))
         {
-            if (flags.HasFlag(PluginHeaderFlags.IsTesting))
+            void DrawCautionTape(Vector2 position, Vector2 size, float stripeWidth, float skewAmount)
             {
-                void DrawCautionTape(Vector2 position, Vector2 size, float stripeWidth, float skewAmount)
+                var wdl = ImGui.GetWindowDrawList();
+
+                var windowPos = ImGui.GetWindowPos();
+                var scroll = new Vector2(ImGui.GetScrollX(), ImGui.GetScrollY());
+
+                var adjustedPosition = windowPos + position - scroll;
+
+                var yellow = ImGui.ColorConvertFloat4ToU32(new Vector4(1.0f, 0.9f, 0.0f, 0.10f));
+                var numStripes = (int)(size.X / stripeWidth) + (int)(size.Y / skewAmount) + 1;  // +1 to cover partial stripe
+
+                for (var i = 0; i < numStripes; i++)
                 {
-                    var wdl = ImGui.GetWindowDrawList();
+                    var x0 = adjustedPosition.X + i * stripeWidth;
+                    var x1 = x0 + stripeWidth;
+                    var y0 = adjustedPosition.Y;
+                    var y1 = y0 + size.Y;
 
-                    var windowPos = ImGui.GetWindowPos();
-                    var scroll = new Vector2(ImGui.GetScrollX(), ImGui.GetScrollY());
+                    var p0 = new Vector2(x0, y0);
+                    var p1 = new Vector2(x1, y0);
+                    var p2 = new Vector2(x1 - skewAmount, y1);
+                    var p3 = new Vector2(x0 - skewAmount, y1);
 
-                    var adjustedPosition = windowPos + position - scroll;
+                    if (i % 2 != 0)
+                        continue;
 
-                    var yellow = ImGui.ColorConvertFloat4ToU32(new Vector4(1.0f, 0.9f, 0.0f, 0.10f));
-                    var numStripes = (int)(size.X / stripeWidth) + (int)(size.Y / skewAmount) + 1;  // +1 to cover partial stripe
-
-                    for (var i = 0; i < numStripes; i++)
-                    {
-                        var x0 = adjustedPosition.X + i * stripeWidth;
-                        var x1 = x0 + stripeWidth;
-                        var y0 = adjustedPosition.Y;
-                        var y1 = y0 + size.Y;
-
-                        var p0 = new Vector2(x0, y0);
-                        var p1 = new Vector2(x1, y0);
-                        var p2 = new Vector2(x1 - skewAmount, y1);
-                        var p3 = new Vector2(x0 - skewAmount, y1);
-
-                        if (i % 2 != 0)
-                            continue;
-
-                        wdl.AddQuadFilled(p0, p1, p2, p3, yellow);
-                    }
-                }
-
-                DrawCautionTape(startCursor + new Vector2(0, 1), new Vector2(ImGui.GetWindowWidth(), sectionSize + ImGui.GetStyle().ItemSpacing.Y), ImGuiHelpers.GlobalScale * 40, 20);
-            }
-
-            ImGui.PushStyleColor(ImGuiCol.Button, isOpen ? new Vector4(0.5f, 0.5f, 0.5f, 0.1f) : Vector4.Zero);
-
-            ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.5f, 0.5f, 0.5f, 0.2f));
-            ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.5f, 0.5f, 0.5f, 0.35f));
-            ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 0);
-
-            ImGui.SetCursorPos(startCursor);
-
-            if (ImGui.Button($"###plugin{index}CollapsibleBtn", new Vector2(ImGui.GetContentRegionAvail().X, sectionSize + ImGui.GetStyle().ItemSpacing.Y)))
-            {
-                if (isOpen)
-                {
-                    this.openPluginCollapsibles.Remove(index);
-                }
-                else
-                {
-                    this.openPluginCollapsibles.Add(index);
-                }
-
-                isOpen = !isOpen;
-            }
-
-            drawContextMenuAction?.Invoke();
-
-            ImGui.PopStyleVar();
-
-            ImGui.PopStyleColor(3);
-
-            ImGui.SetCursorPos(startCursor);
-
-            var pluginDisabled = plugin is { IsWantedByAnyProfile: false };
-
-            var iconSize = ImGuiHelpers.ScaledVector2(64, 64);
-            var cursorBeforeImage = ImGui.GetCursorPos();
-            var rectOffset = ImGui.GetWindowContentRegionMin() + ImGui.GetWindowPos();
-
-            var overlayAlpha = 1.0f;
-            if (ImGui.IsRectVisible(rectOffset + cursorBeforeImage, rectOffset + cursorBeforeImage + iconSize))
-            {
-                var iconTex = this.imageCache.DefaultIcon;
-                var hasIcon = this.imageCache.TryGetIcon(plugin, manifest, flags.HasFlag(PluginHeaderFlags.IsThirdParty), out var cachedIconTex, out var loadedSince);
-                if (hasIcon && cachedIconTex != null)
-                {
-                    iconTex = cachedIconTex;
-                }
-
-                const float fadeTime = 0.3f;
-                var iconAlpha = 1f;
-
-                if (loadedSince.HasValue)
-                {
-                    float EaseOutCubic(float t) => 1 - MathF.Pow(1 - t, 3);
-
-                    var secondsSinceLoad = (float)DateTime.Now.Subtract(loadedSince.Value).TotalSeconds;
-                    var fadeTo = pluginDisabled || flags.HasFlag(PluginHeaderFlags.IsInstallableOutdated) ? 0.4f : 1f;
-
-                    float Interp(float to) => Math.Clamp(EaseOutCubic(Math.Min(secondsSinceLoad, fadeTime) / fadeTime) * to, 0, 1);
-                    iconAlpha = Interp(fadeTo);
-                    overlayAlpha = Interp(1f);
-                }
-
-                ImGui.PushStyleVar(ImGuiStyleVar.Alpha, iconAlpha);
-                ImGui.Image(iconTex.Handle, iconSize);
-                ImGui.PopStyleVar();
-
-                ImGui.SameLine();
-                ImGui.SetCursorPos(cursorBeforeImage);
-            }
-
-            var isLoaded = plugin is { IsLoaded: true };
-
-            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, overlayAlpha);
-            if (flags.HasFlag(PluginHeaderFlags.UpdateAvailable))
-                ImGui.Image(this.imageCache.UpdateIcon.Handle, iconSize);
-            else if ((flags.HasFlag(PluginHeaderFlags.HasTrouble) && !pluginDisabled) || flags.HasFlag(PluginHeaderFlags.IsOrphan) || flags.HasFlag(PluginHeaderFlags.IsIncompatible))
-                ImGui.Image(this.imageCache.TroubleIcon.Handle, iconSize);
-            else if (flags.HasFlag(PluginHeaderFlags.IsInstallableOutdated))
-                ImGui.Image(this.imageCache.OutdatedInstallableIcon.Handle, iconSize);
-            else if (pluginDisabled)
-                ImGui.Image(this.imageCache.DisabledIcon.Handle, iconSize);
-            /* NOTE: Replaced by the checkmarks for now, let's see if that is fine
-            else if (isLoaded && isThirdParty)
-                ImGui.Image(this.imageCache.ThirdInstalledIcon.ImGuiHandle, iconSize);
-            else if (isThirdParty)
-                ImGui.Image(this.imageCache.ThirdIcon.ImGuiHandle, iconSize);
-            */
-            else if (isLoaded)
-                ImGui.Image(this.imageCache.InstalledIcon.Handle, iconSize);
-            else
-                ImGui.Dummy(iconSize);
-            ImGui.PopStyleVar();
-
-            ImGui.SameLine();
-
-            ImGuiHelpers.ScaledDummy(5);
-            ImGui.SameLine();
-
-            var cursor = ImGui.GetCursorPos();
-
-            // Name
-            ImGui.Text(label);
-
-            // Verified Checkmark or dev plugin wrench
-            {
-                ImGui.SameLine();
-                ImGui.Text(" "u8);
-                ImGui.SameLine();
-
-                var verifiedOutlineColor = KnownColor.White.Vector() with { W = 0.75f };
-                var unverifiedOutlineColor = KnownColor.Black.Vector();
-                var verifiedIconColor = KnownColor.RoyalBlue.Vector() with { W = 0.75f };
-                var unverifiedIconColor = KnownColor.Orange.Vector();
-                var devIconOutlineColor = KnownColor.White.Vector();
-                var devIconColor = KnownColor.MediumOrchid.Vector();
-
-                const string tooltipIdentifier = "VerifiedCheckmarkIcon";
-
-                if (plugin is LocalDevPlugin)
-                {
-                    this.DrawFontawesomeIconOutlined(FontAwesomeIcon.Wrench, devIconOutlineColor, devIconColor);
-                    this.IconFadeTooltip(label, tooltipIdentifier, "This is a dev plugin. You added it.");
-                }
-                else if (!flags.HasFlag(PluginHeaderFlags.IsThirdParty))
-                {
-                    this.DrawFontawesomeIconOutlined(FontAwesomeIcon.CheckCircle, verifiedOutlineColor, verifiedIconColor);
-                    this.IconFadeTooltip(label, tooltipIdentifier, Locs.VerifiedCheckmark_VerifiedTooltip);
-                }
-                else
-                {
-                    this.DrawFontawesomeIconOutlined(FontAwesomeIcon.ExclamationCircle, unverifiedOutlineColor, unverifiedIconColor);
-                    this.IconFadeTooltip(label, tooltipIdentifier, Locs.VerifiedCheckmark_UnverifiedTooltip);
+                    wdl.AddQuadFilled(p0, p1, p2, p3, yellow);
                 }
             }
 
-            // Pinned indicator
-            if (plugin != null && Service<DalamudConfiguration>.Get().PinnedPluginInternalName.Contains(plugin.Manifest.InternalName))
-            {
-                ImGui.SameLine();
-                ImGui.Text(" "u8);
-                ImGui.SameLine();
-
-                var pinIconOutlineColor = KnownColor.Crimson.Vector();
-                var pinIconColor = KnownColor.White.Vector() with { W = 0.75f };
-
-                const string tooltipIdentifier = "PinnedIcon";
-
-                this.DrawFontawesomeIconOutlined(FontAwesomeIcon.Thumbtack, pinIconOutlineColor, pinIconColor);
-                this.IconFadeTooltip(label, tooltipIdentifier, Locs.PluginIconToolTip_PinnedIconTooltip);
-            }
-
-            // Favorite star indicator
-            if (plugin != null && Service<DalamudConfiguration>.Get().FavoritePluginInternalName.Contains(plugin.Manifest.InternalName))
-            {
-                ImGui.SameLine();
-                ImGui.Text(" "u8);
-                ImGui.SameLine();
-
-                var starIconOutlineColor = KnownColor.Black.Vector();
-                var starIconColor = KnownColor.Gold.Vector();
-
-                const string tooltipIdentifier = "FavoriteIcon";
-
-                this.DrawFontawesomeIconOutlined(FontAwesomeIcon.Star, starIconOutlineColor, starIconColor);
-                this.IconFadeTooltip(label, tooltipIdentifier, Locs.PluginIconToolTip_FavoriteIconTooltip);
-            }
-
-            // Download count
-            var downloadCountText = manifest.DownloadCount > 0
-                                        ? Locs.PluginBody_AuthorWithDownloadCount(manifest.Author, manifest.DownloadCount)
-                                        : Locs.PluginBody_AuthorWithDownloadCountUnavailable(manifest.Author);
-
-            if (plugin is LocalDevPlugin devPlugin && !devPlugin.Nickname.IsNullOrWhitespace())
-            {
-                downloadCountText += $" ({devPlugin.Nickname})";
-            }
-
-            ImGui.SameLine();
-            ImGui.TextColored(ImGuiColors.DalamudGrey3, downloadCountText);
-
-            if (flags.HasFlag(PluginHeaderFlags.IsNew))
-            {
-                ImGui.SameLine();
-                ImGui.TextColored(ImGuiColors.TankBlue, Locs.PluginTitleMod_New);
-            }
-
-            cursor.Y += ImGui.GetTextLineHeightWithSpacing();
-            ImGui.SetCursorPos(cursor);
-
-            // Outdated warning
-            if (flags.HasFlag(PluginHeaderFlags.IsIncompatible))
-            {
-                using var color = ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
-                ImGui.TextWrapped(Locs.PluginBody_Incompatible);
-            }
-            else if (plugin is { IsOutdated: true, IsBanned: false } || flags.HasFlag(PluginHeaderFlags.IsInstallableOutdated))
-            {
-                using var color = ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
-
-                var bodyText = Locs.PluginBody_Outdated + " ";
-                if (flags.HasFlag(PluginHeaderFlags.UpdateAvailable))
-                    bodyText += Locs.PluginBody_Outdated_CanNowUpdate;
-                else
-                    bodyText += Locs.PluginBody_Outdated_WaitForUpdate;
-
-                ImGui.TextWrapped(bodyText);
-            }
-            else if (plugin is { IsBanned: true })
-            {
-                // Banned warning
-                ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
-
-                var bodyText = plugin.BanReason.IsNullOrEmpty()
-                                   ? Locs.PluginBody_Banned
-                                   : Locs.PluginBody_BannedReason(plugin.BanReason);
-                bodyText += " ";
-
-                if (flags.HasFlag(PluginHeaderFlags.UpdateAvailable))
-                    bodyText += "\n" + Locs.PluginBody_Outdated_CanNowUpdate;
-                else
-                    bodyText += Locs.PluginBody_Outdated_WaitForUpdate;
-
-                ImGui.TextWrapped(bodyText);
-
-                ImGui.PopStyleColor();
-            }
-            else if (plugin is { IsOrphaned: true })
-            {
-                ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
-                ImGui.TextWrapped(Locs.PluginBody_Orphaned);
-                ImGui.PopStyleColor();
-            }
-            else if (plugin is { IsDecommissioned: true, IsThirdParty: false })
-            {
-                ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
-                ImGui.TextWrapped(Locs.PluginBody_NoServiceOfficial);
-                ImGui.PopStyleColor();
-            }
-            else if (plugin is { IsDecommissioned: true, IsThirdParty: true })
-            {
-                ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
-
-                ImGui.TextWrapped(
-                    flags.HasFlag(PluginHeaderFlags.MainRepoCrossUpdate)
-                        ? Locs.PluginBody_NoServiceThirdCrossUpdate
-                        : Locs.PluginBody_NoServiceThird);
-
-                ImGui.PopStyleColor();
-            }
-            else if (plugin != null && !plugin.CheckPolicy())
-            {
-                ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
-                ImGui.TextWrapped(Locs.PluginBody_Policy);
-                ImGui.PopStyleColor();
-            }
-            else if (plugin is { State: PluginState.LoadError or PluginState.DependencyResolutionFailed })
-            {
-                // Load failed warning
-                ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
-                ImGui.TextWrapped(Locs.PluginBody_LoadFailed);
-                ImGui.PopStyleColor();
-            }
-            else if (flags.HasFlag(PluginHeaderFlags.AIFiltered))
-            {
-                var level = manifest.AIDisclosure is null ? "unknown" : manifest.AIDisclosure?.Code;
-                ImGui.TextColoredWrapped(ImGuiColors.WarningForeground, $"{Locs.AIFilter_Notice} {level}");
-                if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-                {
-                    using (ImRaii.Tooltip())
-                    {
-                        ImGui.Text(Locs.AIFilter_Tooltip);
-                    }
-                }
-            }
-
-            ImGui.SetCursorPosX(cursor.X);
-
-            // Description
-            if (plugin is null or { IsOutdated: false, IsBanned: false } && !flags.HasFlag(PluginHeaderFlags.HasTrouble))
-            {
-                if (!string.IsNullOrWhiteSpace(manifest.Punchline))
-                {
-                    ImGui.TextWrapped(manifest.Punchline);
-                }
-                else if (!string.IsNullOrWhiteSpace(manifest.Description))
-                {
-                    const int punchlineLen = 200;
-                    var firstLine = manifest.Description.Split(['\r', '\n'])[0];
-
-                    ImGui.TextWrapped(firstLine.Length < punchlineLen
-                                                     ? firstLine
-                                                     : firstLine[..punchlineLen]);
-                }
-            }
-
-            startCursor.Y += sectionSize;
-            ImGui.SetCursorPos(startCursor);
+            DrawCautionTape(startCursor + new Vector2(0, 1), new Vector2(ImGui.GetWindowWidth(), sectionSize + ImGui.GetStyle().ItemSpacing.Y), ImGuiHelpers.GlobalScale * 40, 20);
         }
+
+        ImGui.PushStyleColor(ImGuiCol.Button, isOpen ? new Vector4(0.5f, 0.5f, 0.5f, 0.1f) : Vector4.Zero);
+
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(0.5f, 0.5f, 0.5f, 0.2f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(0.5f, 0.5f, 0.5f, 0.35f));
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 0);
+
+        ImGui.SetCursorPos(startCursor);
+
+        if (ImGui.Button($"###plugin{index}CollapsibleBtn", new Vector2(ImGui.GetContentRegionAvail().X, sectionSize + ImGui.GetStyle().ItemSpacing.Y)))
+        {
+            if (isOpen)
+            {
+                this.openPluginCollapsibles.Remove(index);
+            }
+            else
+            {
+                this.openPluginCollapsibles.Add(index);
+            }
+
+            isOpen = !isOpen;
+        }
+
+        drawContextMenuAction?.Invoke();
+
+        ImGui.PopStyleVar();
+
+        ImGui.PopStyleColor(3);
+
+        ImGui.SetCursorPos(startCursor);
+
+        var pluginDisabled = plugin is { IsWantedByAnyProfile: false };
+
+        var iconSize = ImGuiHelpers.ScaledVector2(64, 64);
+        var cursorBeforeImage = ImGui.GetCursorPos();
+        var rectOffset = ImGui.GetWindowContentRegionMin() + ImGui.GetWindowPos();
+
+        var overlayAlpha = 1.0f;
+        if (ImGui.IsRectVisible(rectOffset + cursorBeforeImage, rectOffset + cursorBeforeImage + iconSize))
+        {
+            var iconTex = this.imageCache.DefaultIcon;
+            var hasIcon = this.imageCache.TryGetIcon(plugin, manifest, flags.HasFlag(PluginHeaderFlags.IsThirdParty), out var cachedIconTex, out var loadedSince);
+            if (hasIcon && cachedIconTex != null)
+            {
+                iconTex = cachedIconTex;
+            }
+
+            const float fadeTime = 0.3f;
+            var iconAlpha = 1f;
+
+            if (loadedSince.HasValue)
+            {
+                float EaseOutCubic(float t) => 1 - MathF.Pow(1 - t, 3);
+
+                var secondsSinceLoad = (float)DateTime.Now.Subtract(loadedSince.Value).TotalSeconds;
+                var fadeTo = pluginDisabled || flags.HasFlag(PluginHeaderFlags.IsInstallableOutdated) ? 0.4f : 1f;
+
+                float Interp(float to) => Math.Clamp(EaseOutCubic(Math.Min(secondsSinceLoad, fadeTime) / fadeTime) * to, 0, 1);
+                iconAlpha = Interp(fadeTo);
+                overlayAlpha = Interp(1f);
+            }
+
+            ImGui.PushStyleVar(ImGuiStyleVar.Alpha, iconAlpha);
+            ImGui.Image(iconTex.Handle, iconSize);
+            ImGui.PopStyleVar();
+
+            ImGui.SameLine();
+            ImGui.SetCursorPos(cursorBeforeImage);
+        }
+
+        var isLoaded = plugin is { IsLoaded: true };
+
+        ImGui.PushStyleVar(ImGuiStyleVar.Alpha, overlayAlpha);
+        if (flags.HasFlag(PluginHeaderFlags.UpdateAvailable))
+            ImGui.Image(this.imageCache.UpdateIcon.Handle, iconSize);
+        else if ((flags.HasFlag(PluginHeaderFlags.HasTrouble) && !pluginDisabled) || flags.HasFlag(PluginHeaderFlags.IsOrphan) || flags.HasFlag(PluginHeaderFlags.IsIncompatible))
+            ImGui.Image(this.imageCache.TroubleIcon.Handle, iconSize);
+        else if (flags.HasFlag(PluginHeaderFlags.IsInstallableOutdated))
+            ImGui.Image(this.imageCache.OutdatedInstallableIcon.Handle, iconSize);
+        else if (pluginDisabled)
+            ImGui.Image(this.imageCache.DisabledIcon.Handle, iconSize);
+        /* NOTE: Replaced by the checkmarks for now, let's see if that is fine
+        else if (isLoaded && isThirdParty)
+            ImGui.Image(this.imageCache.ThirdInstalledIcon.ImGuiHandle, iconSize);
+        else if (isThirdParty)
+            ImGui.Image(this.imageCache.ThirdIcon.ImGuiHandle, iconSize);
+        */
+        else if (isLoaded)
+            ImGui.Image(this.imageCache.InstalledIcon.Handle, iconSize);
+        else
+            ImGui.Dummy(iconSize);
+        ImGui.PopStyleVar();
+
+        ImGui.SameLine();
+
+        ImGuiHelpers.ScaledDummy(5);
+        ImGui.SameLine();
+
+        var cursor = ImGui.GetCursorPos();
+
+        // Name
+        ImGui.Text(label);
+
+        // Verified Checkmark or dev plugin wrench
+        {
+            ImGui.SameLine();
+            ImGui.Text(" "u8);
+            ImGui.SameLine();
+
+            var verifiedOutlineColor = KnownColor.White.Vector() with { W = 0.75f };
+            var unverifiedOutlineColor = KnownColor.Black.Vector();
+            var verifiedIconColor = KnownColor.RoyalBlue.Vector() with { W = 0.75f };
+            var unverifiedIconColor = KnownColor.Orange.Vector();
+            var devIconOutlineColor = KnownColor.White.Vector();
+            var devIconColor = KnownColor.MediumOrchid.Vector();
+
+            const string tooltipIdentifier = "VerifiedCheckmarkIcon";
+
+            if (plugin is LocalDevPlugin)
+            {
+                this.DrawFontawesomeIconOutlined(FontAwesomeIcon.Wrench, devIconOutlineColor, devIconColor);
+                this.IconFadeTooltip(label, tooltipIdentifier, "This is a dev plugin. You added it.");
+            }
+            else if (!flags.HasFlag(PluginHeaderFlags.IsThirdParty))
+            {
+                this.DrawFontawesomeIconOutlined(FontAwesomeIcon.CheckCircle, verifiedOutlineColor, verifiedIconColor);
+                this.IconFadeTooltip(label, tooltipIdentifier, Locs.VerifiedCheckmark_VerifiedTooltip);
+            }
+            else
+            {
+                this.DrawFontawesomeIconOutlined(FontAwesomeIcon.ExclamationCircle, unverifiedOutlineColor, unverifiedIconColor);
+                this.IconFadeTooltip(label, tooltipIdentifier, Locs.VerifiedCheckmark_UnverifiedTooltip);
+            }
+        }
+
+        // Pinned indicator
+        if (plugin != null && Service<DalamudConfiguration>.Get().PinnedPluginInternalName.Contains(plugin.Manifest.InternalName))
+        {
+            ImGui.SameLine();
+            ImGui.Text(" "u8);
+            ImGui.SameLine();
+
+            var pinIconOutlineColor = KnownColor.Crimson.Vector();
+            var pinIconColor = KnownColor.White.Vector() with { W = 0.75f };
+
+            const string tooltipIdentifier = "PinnedIcon";
+
+            this.DrawFontawesomeIconOutlined(FontAwesomeIcon.Thumbtack, pinIconOutlineColor, pinIconColor);
+            this.IconFadeTooltip(label, tooltipIdentifier, Locs.PluginIconToolTip_PinnedIconTooltip);
+        }
+
+        // Favorite star indicator
+        if (plugin != null && Service<DalamudConfiguration>.Get().FavoritePluginInternalName.Contains(plugin.Manifest.InternalName))
+        {
+            ImGui.SameLine();
+            ImGui.Text(" "u8);
+            ImGui.SameLine();
+
+            var starIconOutlineColor = KnownColor.Black.Vector();
+            var starIconColor = KnownColor.Gold.Vector();
+
+            const string tooltipIdentifier = "FavoriteIcon";
+
+            this.DrawFontawesomeIconOutlined(FontAwesomeIcon.Star, starIconOutlineColor, starIconColor);
+            this.IconFadeTooltip(label, tooltipIdentifier, Locs.PluginIconToolTip_FavoriteIconTooltip);
+        }
+
+        // Download count
+        var downloadCountText = manifest.DownloadCount > 0
+                                    ? Locs.PluginBody_AuthorWithDownloadCount(manifest.Author, manifest.DownloadCount)
+                                    : Locs.PluginBody_AuthorWithDownloadCountUnavailable(manifest.Author);
+
+        if (plugin is LocalDevPlugin devPlugin && !devPlugin.Nickname.IsNullOrWhitespace())
+        {
+            downloadCountText += $" ({devPlugin.Nickname})";
+        }
+
+        ImGui.SameLine();
+        ImGui.TextColored(ImGuiColors.DalamudGrey3, downloadCountText);
+
+        if (flags.HasFlag(PluginHeaderFlags.IsNew))
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(ImGuiColors.TankBlue, Locs.PluginTitleMod_New);
+        }
+
+        cursor.Y += ImGui.GetTextLineHeightWithSpacing();
+        ImGui.SetCursorPos(cursor);
+
+        // Outdated warning
+        if (flags.HasFlag(PluginHeaderFlags.IsIncompatible))
+        {
+            using var color = ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
+            ImGui.TextWrapped(Locs.PluginBody_Incompatible);
+        }
+        else if (plugin is { IsOutdated: true, IsBanned: false } || flags.HasFlag(PluginHeaderFlags.IsInstallableOutdated))
+        {
+            using var color = ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
+
+            var bodyText = Locs.PluginBody_Outdated + " ";
+            if (flags.HasFlag(PluginHeaderFlags.UpdateAvailable))
+                bodyText += Locs.PluginBody_Outdated_CanNowUpdate;
+            else
+                bodyText += Locs.PluginBody_Outdated_WaitForUpdate;
+
+            ImGui.TextWrapped(bodyText);
+        }
+        else if (plugin is { IsBanned: true })
+        {
+            // Banned warning
+            ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
+
+            var bodyText = plugin.BanReason.IsNullOrEmpty()
+                                ? Locs.PluginBody_Banned
+                                : Locs.PluginBody_BannedReason(plugin.BanReason);
+            bodyText += " ";
+
+            if (flags.HasFlag(PluginHeaderFlags.UpdateAvailable))
+                bodyText += "\n" + Locs.PluginBody_Outdated_CanNowUpdate;
+            else
+                bodyText += Locs.PluginBody_Outdated_WaitForUpdate;
+
+            ImGui.TextWrapped(bodyText);
+
+            ImGui.PopStyleColor();
+        }
+        else if (plugin is { IsOrphaned: true })
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
+            ImGui.TextWrapped(Locs.PluginBody_Orphaned);
+            ImGui.PopStyleColor();
+        }
+        else if (plugin is { IsDecommissioned: true, IsThirdParty: false })
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
+            ImGui.TextWrapped(Locs.PluginBody_NoServiceOfficial);
+            ImGui.PopStyleColor();
+        }
+        else if (plugin is { IsDecommissioned: true, IsThirdParty: true })
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
+
+            ImGui.TextWrapped(
+                flags.HasFlag(PluginHeaderFlags.MainRepoCrossUpdate)
+                    ? Locs.PluginBody_NoServiceThirdCrossUpdate
+                    : Locs.PluginBody_NoServiceThird);
+
+            ImGui.PopStyleColor();
+        }
+        else if (plugin != null && !plugin.CheckPolicy())
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
+            ImGui.TextWrapped(Locs.PluginBody_Policy);
+            ImGui.PopStyleColor();
+        }
+        else if (plugin is { State: PluginState.LoadError or PluginState.DependencyResolutionFailed })
+        {
+            // Load failed warning
+            ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
+            ImGui.TextWrapped(Locs.PluginBody_LoadFailed);
+            ImGui.PopStyleColor();
+        }
+        else if (flags.HasFlag(PluginHeaderFlags.AIFiltered))
+        {
+            var level = manifest.AIDisclosure is null ? "unknown" : manifest.AIDisclosure?.Code;
+            ImGui.TextColoredWrapped(ImGuiColors.WarningForeground, $"{Locs.AIFilter_Notice} {level}");
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            {
+                using (ImRaii.Tooltip())
+                {
+                    ImGui.Text(Locs.AIFilter_Tooltip);
+                }
+            }
+        }
+
+        ImGui.SetCursorPosX(cursor.X);
+
+        // Description
+        if (plugin is null or { IsOutdated: false, IsBanned: false } && !flags.HasFlag(PluginHeaderFlags.HasTrouble))
+        {
+            if (!string.IsNullOrWhiteSpace(manifest.Punchline))
+            {
+                ImGui.TextWrapped(manifest.Punchline);
+            }
+            else if (!string.IsNullOrWhiteSpace(manifest.Description))
+            {
+                const int punchlineLen = 200;
+                var firstLine = manifest.Description.Split(['\r', '\n'])[0];
+
+                ImGui.TextWrapped(firstLine.Length < punchlineLen
+                                                    ? firstLine
+                                                    : firstLine[..punchlineLen]);
+            }
+        }
+
+        startCursor.Y += sectionSize;
+        ImGui.SetCursorPos(startCursor);
 
         return isOpen;
     }
