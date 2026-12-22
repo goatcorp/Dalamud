@@ -33,6 +33,7 @@ namespace Dalamud.Plugin;
 /// <summary>
 /// This class acts as an interface to various objects needed to interact with Dalamud and the game.
 /// </summary>
+[Api16ToDo("Implement Microsoft.Extensions.DependencyInjection.IServiceProviderIsService, but not if you have to add a PackageReference!")]
 internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposable
 {
     private readonly LocalPlugin plugin;
@@ -383,7 +384,18 @@ internal sealed class DalamudPluginInterface : IDalamudPluginInterface, IDisposa
     /// <inheritdoc/>
     public object? GetService(Type serviceType)
     {
-        return this.plugin.ServiceScope.GetService(serviceType);
+        if (serviceType == typeof(IDalamudPluginInterface) ||
+            serviceType == typeof(IServiceProvider))
+            return this;
+
+        try
+        {
+            return this.plugin.ServiceScope.GetService(serviceType);
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     /// <inheritdoc/>
