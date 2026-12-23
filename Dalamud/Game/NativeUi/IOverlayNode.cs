@@ -17,7 +17,7 @@ public interface IOverlayNode
 
     /// <summary>
     /// Callback to have you actually attach your node to this addon.
-    /// You should allocate your node inside this callback, and attach your node to the root node of the provided addon.
+    /// Attach your node to the root node of the provided addon.
     /// </summary>
     /// <remarks>
     /// Your node's nodeId will be set to an appropriate value prior to this call.
