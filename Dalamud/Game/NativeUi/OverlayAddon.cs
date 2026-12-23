@@ -69,7 +69,17 @@ internal class OverlayAddon : NativeAddon
         // If it has been attached, remove and actually detach it.
         if (this.attachedNodes.Remove(node))
         {
-            node.PerformDetach(this.InternalAddon);
+            try
+            {
+                if (node.GetAsAtkResNode() is not null)
+                {
+                    node.PerformDetach(this.InternalAddon);
+                }
+            }
+            catch (Exception e)
+            {
+                this.Log.Error(e, "An exception occurred while detaching {nodeType}", node.GetType().Name);
+            }
 
             this.InternalAddon->UldManager.UpdateDrawNodeList();
             this.InternalAddon->UpdateCollisionNodeList(false);
@@ -86,13 +96,12 @@ internal class OverlayAddon : NativeAddon
             try
             {
                 node.PerformAttach(this.InternalAddon);
+                this.attachedNodes.Add(node);
             }
             catch (Exception e)
             {
                 this.Log.Error(e, "An exception occurred while attaching {nodeType}", node.GetType().Name);
             }
-
-            this.attachedNodes.Add(node);
         }
 
         this.queuedNodes.Clear();
