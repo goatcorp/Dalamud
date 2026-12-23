@@ -77,7 +77,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
     /// <inheritdoc/>
     public void AddNode(IOverlayNode node, int depthLayer)
     {
-        if (depthLayer < 0 || depthLayer > RaptureAtkUnitManager.Instance()->DepthLayers.Length)
+        if (!IsValidDepthLayer(depthLayer))
         {
             return;
         }
@@ -95,7 +95,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
     /// <inheritdoc/>
     public void RemoveNode(IOverlayNode node, int depthLayer)
     {
-        if (depthLayer < 0 || depthLayer > RaptureAtkUnitManager.Instance()->DepthLayers.Length)
+        if (!IsValidDepthLayer(depthLayer))
         {
             return;
         }
@@ -109,6 +109,14 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
             addon.DetachNode(node);
         }
     }
+
+    /// <summary>
+    /// Gets whether the provided depth layer is valid.
+    /// </summary>
+    /// <param name="depthLayer">The depth layer to check.</param>
+    /// <returns>True when the provided depth layer is in a valid range.</returns>
+    internal static bool IsValidDepthLayer(int depthLayer)
+        => depthLayer >= RaptureAtkUnitManager.Instance()->DepthLayers.Length;
 
     private void OnNameplateSetup(AddonEvent type, AddonArgs args)
     {
@@ -206,9 +214,9 @@ internal class NativeOverlayPluginScoped : IInternalDisposableService, INativeOv
     }
 
     /// <inheritdoc/>
-    public unsafe void AddNode(IOverlayNode node, int depthLayer)
+    public void AddNode(IOverlayNode node, int depthLayer)
     {
-        if (depthLayer < 0 || depthLayer > RaptureAtkUnitManager.Instance()->DepthLayers.Length)
+        if (!NativeOverlay.IsValidDepthLayer(depthLayer))
         {
             Log.Warning("Attempted to attach a overlay node to an invalid depth layer.");
             return;
@@ -225,9 +233,9 @@ internal class NativeOverlayPluginScoped : IInternalDisposableService, INativeOv
     }
 
     /// <inheritdoc/>
-    public unsafe void RemoveNode(IOverlayNode node, int depthLayer)
+    public void RemoveNode(IOverlayNode node, int depthLayer)
     {
-        if (depthLayer < 0 || depthLayer > RaptureAtkUnitManager.Instance()->DepthLayers.Length)
+        if (!NativeOverlay.IsValidDepthLayer(depthLayer))
         {
             Log.Warning("Attempted to attach a overlay node to an invalid depth layer.");
             return;
