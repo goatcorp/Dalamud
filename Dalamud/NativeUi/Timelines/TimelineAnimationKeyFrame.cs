@@ -2,6 +2,8 @@
 
 using Dalamud.NativeUi.Enums;
 using Dalamud.NativeUi.Extensions;
+using Dalamud.Utility;
+
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using FFXIVClientStructs.STD;
 

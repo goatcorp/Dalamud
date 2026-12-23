@@ -1,6 +1,7 @@
 ﻿using System.Numerics;
 
 using Dalamud.NativeUi.Extensions;
+using Dalamud.Utility;
 
 using FFXIVClientStructs.FFXIV.Client.Graphics;
 using FFXIVClientStructs.FFXIV.Component.GUI;

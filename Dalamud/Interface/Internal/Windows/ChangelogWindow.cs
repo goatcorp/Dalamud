@@ -154,8 +154,8 @@ internal sealed class ChangelogWindow : Window, IDisposable
             if (this.pluginManager != null)
             {
                 this.UpdateInstalledPlugins();
-                this.pluginManager.OnInstalledPluginsChanged += this.UpdateInstalledPlugins;
-                this.scopedFinalizer.Add(() => this.pluginManager.OnInstalledPluginsChanged -= this.UpdateInstalledPlugins);
+                this.pluginManager.InstalledPluginsChanged += this.UpdateInstalledPlugins;
+                this.scopedFinalizer.Add(() => this.pluginManager.InstalledPluginsChanged -= this.UpdateInstalledPlugins);
             }
         }
 

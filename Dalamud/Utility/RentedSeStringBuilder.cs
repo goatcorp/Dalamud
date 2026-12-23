@@ -13,8 +13,7 @@ using Lumina.Text.ReadOnly;
 
 using Microsoft.Extensions.ObjectPool;
 
-using DalamudLinkPayload = Dalamud.Game.Text.SeStringHandling.Payloads.DalamudLinkPayload;
-using Item = Lumina.Excel.Sheets.Item;
+using Item = Dalamud.Excel.Sheets.Item;
 
 #pragma warning disable SA1122 // Use string.Empty for empty strings
 
@@ -554,13 +553,13 @@ public readonly struct RentedSeStringBuilder() : IResettable, IDisposable
     /// <inheritdoc cref="SeStringBuilderExtensions.PushDalamudLink(SeStringBuilder, DalamudLinkPayload)"/>
     public SeStringBuilder PushDalamudLink(DalamudLinkPayload payload) => this.Builder.PushDalamudLink(payload);
 
-    /// <inheritdoc cref="SeStringBuilderExtensions.PushItemLink(SeStringBuilder, uint, string?)"/>
+    /// <inheritdoc cref="SeStringBuilderExtensions.PushItemLink(SeStringBuilder, uint, ReadOnlySeString)"/>
     public SeStringBuilder PushItemLink(uint itemId, string? displayNameOverride = null) => this.Builder.PushItemLink(itemId, displayNameOverride);
 
-    /// <inheritdoc cref="SeStringBuilderExtensions.PushItemLink(SeStringBuilder, uint, ItemKind, string?)"/>
+    /// <inheritdoc cref="SeStringBuilderExtensions.PushItemLink(SeStringBuilder, uint, ItemKind, ReadOnlySeString)"/>
     public SeStringBuilder PushItemLink(uint baseItemId, ItemKind itemKind, string? displayNameOverride = null) => this.Builder.PushItemLink(baseItemId, itemKind, displayNameOverride);
 
-    /// <inheritdoc cref="SeStringBuilderExtensions.PushItemLink(SeStringBuilder, Item, bool, string?)"/>
+    /// <inheritdoc cref="SeStringBuilderExtensions.PushItemLink(SeStringBuilder, Item, bool, ReadOnlySeString)"/>
     public SeStringBuilder PushItemLink(Item item, bool isHq, string? displayNameOverride = null) => this.Builder.PushItemLink(item, isHq, displayNameOverride);
 
     /// <inheritdoc cref="SeStringBuilderExtensions.PushPartyFinderLink(SeStringBuilder, uint, string, bool)"/>
