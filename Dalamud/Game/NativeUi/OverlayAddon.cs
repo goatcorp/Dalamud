@@ -29,6 +29,12 @@ internal class OverlayAddon : NativeAddon
     /// <param name="node">Node to attach.</param>
     public unsafe void AttachNode(IOverlayNode node)
     {
+        if (this.queuedNodes.Contains(node) || this.attachedNodes.Contains(node))
+        {
+            this.Log.Warning("[OverlayAddon] Attempted to attach an already attached node {Name}", node.GetType().Name);
+            return;
+        }
+
         if (!this.IsOpen)
         {
             this.queuedNodes.Add(node);
