@@ -110,10 +110,7 @@ internal abstract unsafe partial class NodeBase : IDisposable
                 return;
             }
 
-            if (!ThreadSafety.IsMainThread)
-            {
-                return;
-            }
+            ThreadSafety.AssertMainThread();
 
             foreach (var child in this.ChildNodes.ToList())
             {
