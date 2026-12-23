@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 
 using Dalamud.Data;
@@ -17,6 +18,8 @@ namespace Dalamud.NativeUi.Nodes;
 /// <remarks>This node is not intended to be used with multiple <see cref="Part"/>'s.</remarks>
 internal class ImGuiImageNode : SimpleImageNode
 {
+    private readonly CancellationTokenSource cancellationTokenSource = new();
+
     /// <summary>
     /// Gets or sets the texture from either the game or from disk.
     /// </summary>
@@ -37,6 +40,11 @@ internal class ImGuiImageNode : SimpleImageNode
                     var newTexture = await Service<TextureManager>.Get().Shared.GetFromFile(value).RentAsync();
                     this.Log.Verbose("Loaded texture from file system: {Value}", value);
 
+                    if (this.cancellationTokenSource.Token.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     // Once it's ready, load it into the node on the next frame.
                     await Service<Framework>.Get().Run(() =>
                     {
@@ -51,7 +59,7 @@ internal class ImGuiImageNode : SimpleImageNode
                             }
                         }
                     });
-                });
+                }, this.cancellationTokenSource.Token);
             }
 
             // else, the path is a game file, and the game itself can do its loading magic.
@@ -100,6 +108,9 @@ internal class ImGuiImageNode : SimpleImageNode
         {
             return;
         }
+
+        this.cancellationTokenSource.Cancel();
+        this.cancellationTokenSource.Dispose();
 
         if (this.LoadedTexture is not null)
         {
