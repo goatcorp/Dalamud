@@ -328,7 +328,7 @@ internal abstract unsafe partial class NodeBase
         {
             ParentUldManager->AddNodeToObjectList(this);
 
-            foreach (var child in GetAllChildren(this))
+            foreach (var child in GetLocalChildren(this))
             {
                 child.ParentUldManager = this.ParentUldManager;
             }
