@@ -24,11 +24,11 @@ internal static unsafe class NodeLinker
             parentNode->ChildNode = node->PrevSiblingNode != null
                                         ? node->PrevSiblingNode
                                         : node->NextSiblingNode;
+        }
 
-            if (parentNode->GetNodeType() is not NodeType.Component && parentNode->ChildCount > 0)
-            {
-                parentNode->ChildCount--;
-            }
+        if (parentNode is not null && parentNode->GetNodeType() is not NodeType.Component && parentNode->ChildCount > 0)
+        {
+            parentNode->ChildCount--;
         }
 
         if (node->PrevSiblingNode != null)
