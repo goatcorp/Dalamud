@@ -313,7 +313,7 @@ utils::signature_finder& utils::signature_finder::look_for(std::string_view patt
             buf.push_back((c & 15) < 10 ? (c & 15) - 10 : 'A' + (c & 15) - 10);
         }
     }
-    m_patterns.emplace_back(buf);
+    m_patterns.emplace_back(buf, srell::regex_constants::dotall);
     return *this;
 }
 
@@ -330,7 +330,7 @@ utils::signature_finder& utils::signature_finder::look_for(std::string_view patt
             buf.push_back((c & 15) < 10 ? '0' + (c & 15) : 'A' + (c & 15) - 10);
         }
     }
-    m_patterns.emplace_back(buf);
+    m_patterns.emplace_back(buf, srell::regex_constants::dotall);
     return *this;
 }
 
@@ -343,7 +343,7 @@ utils::signature_finder& utils::signature_finder::look_for(std::string_view patt
         buf.push_back((c >> 4) < 10 ? '0' + (c >> 4) : 'A' + (c >> 4) - 10);
         buf.push_back((c & 15) < 10 ? '0' + (c & 15) : 'A' + (c & 15) - 10);
     }
-    m_patterns.emplace_back(buf);
+    m_patterns.emplace_back(buf, srell::regex_constants::dotall);
     return *this;
 }
 
@@ -383,7 +383,7 @@ utils::signature_finder& utils::signature_finder::look_for_hex(std::string_view 
         buf.push_back(pattern[i]);
         bHighByte = !bHighByte;
     }
-    m_patterns.emplace_back(buf);
+    m_patterns.emplace_back(buf, srell::regex_constants::dotall);
     return *this;
 }
 
