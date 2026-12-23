@@ -18,7 +18,7 @@ namespace Dalamud.NativeUi.Nodes;
 /// <remarks>This node is not intended to be used with multiple <see cref="Part"/>'s.</remarks>
 internal class ImGuiImageNode : SimpleImageNode
 {
-    private readonly CancellationTokenSource cancellationTokenSource = new();
+    private CancellationTokenSource? pendingLoad;
 
     /// <summary>
     /// Gets or sets the texture from either the game or from disk.
@@ -28,38 +28,32 @@ internal class ImGuiImageNode : SimpleImageNode
         get => base.TexturePath;
         set
         {
+            if (this.pendingLoad is not null)
+            {
+                this.EndPendingLoad();
+                this.Alpha = 1.0f;
+            }
+
             // If path represents a file system path, we need to load via ImGui.
             if (Path.IsPathRooted(value))
             {
                 // Start by hiding the node.
                 this.Alpha = 0.0f;
 
+                this.pendingLoad = new CancellationTokenSource();
+                var token = this.pendingLoad.Token;
+
                 // Load the texture as a task
-                Task.Run(async () =>
-                {
-                    var newTexture = await Service<TextureManager>.Get().Shared.GetFromFile(value).RentAsync();
-                    this.Log.Verbose("Loaded texture from file system: {Value}", value);
-
-                    if (this.cancellationTokenSource.Token.IsCancellationRequested)
+                Task.Run(
+                    async () =>
                     {
-                        return;
-                    }
+                        var newTexture = await Service<TextureManager>.Get().Shared.GetFromFile(value).RentAsync();
+                        this.Log.Verbose("Loaded texture from file system: {Value}", value);
 
-                    // Once it's ready, load it into the node on the next frame.
-                    await Service<Framework>.Get().Run(() =>
-                    {
-                        unsafe
-                        {
-                            if (this.Node is not null)
-                            {
-                                this.LoadTexture(newTexture);
-                                this.TextureSize = newTexture.Size;
-                                this.Alpha = 1.0f;
-                                this.MarkDirty();
-                            }
-                        }
-                    });
-                }, this.cancellationTokenSource.Token);
+                        // Once it's ready, load it into the node on the next frame.
+                        await Service<Framework>.Get().Run(() => this.ApplyLoadedTexture(newTexture, token));
+                    },
+                    token);
             }
 
             // else, the path is a game file, and the game itself can do its loading magic.
@@ -109,8 +103,7 @@ internal class ImGuiImageNode : SimpleImageNode
             return;
         }
 
-        this.cancellationTokenSource.Cancel();
-        this.cancellationTokenSource.Dispose();
+        this.EndPendingLoad();
 
         if (this.LoadedTexture is not null)
         {
@@ -121,5 +114,28 @@ internal class ImGuiImageNode : SimpleImageNode
         this.LoadedTexture = null;
 
         base.Dispose(isNativeDestructor);
+    }
+
+    private unsafe void ApplyLoadedTexture(IDalamudTextureWrap newTexture, CancellationToken token)
+    {
+        if (token.IsCancellationRequested || this.Node is null)
+        {
+            newTexture.Dispose();
+            return;
+        }
+
+        this.EndPendingLoad();
+
+        this.LoadTexture(newTexture);
+        this.TextureSize = newTexture.Size;
+        this.Alpha = 1.0f;
+        this.MarkDirty();
+    }
+
+    private void EndPendingLoad()
+    {
+        this.pendingLoad?.Cancel();
+        this.pendingLoad?.Dispose();
+        this.pendingLoad = null;
     }
 }
