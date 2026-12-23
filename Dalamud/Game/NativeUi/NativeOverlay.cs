@@ -82,10 +82,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
     /// <inheritdoc/>
     public void AddNode(IOverlayNode node, int depthLayer)
     {
-        if (IsInvalidDepthLayer(depthLayer))
-        {
-            return;
-        }
+        AssertValidDepthLayer(depthLayer);
 
         if (node.GetAsAtkResNode() is null) return;
 
@@ -100,10 +97,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
     /// <inheritdoc/>
     public void RemoveNode(IOverlayNode node, int depthLayer)
     {
-        if (IsInvalidDepthLayer(depthLayer))
-        {
-            return;
-        }
+        AssertValidDepthLayer(depthLayer);
 
         if (node.GetAsAtkResNode() is null) return;
 
@@ -119,9 +113,13 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
     /// Gets whether the provided depth layer is valid.
     /// </summary>
     /// <param name="depthLayer">The depth layer to check.</param>
-    /// <returns>True when the provided depth layer is in a valid range.</returns>
-    internal static bool IsInvalidDepthLayer(int depthLayer)
-        => depthLayer >= RaptureAtkUnitManager.Instance()->DepthLayers.Length;
+    internal static void AssertValidDepthLayer(int depthLayer)
+    {
+        if (depthLayer >= RaptureAtkUnitManager.Instance()->DepthLayers.Length)
+        {
+            throw new ArgumentOutOfRangeException(nameof(depthLayer), "Attempted to use an invalid depth layer value for INativeOverlay Service.");
+        }
+    }
 
     private void OnNameplateSetup(AddonEvent type, AddonArgs args)
     {
@@ -212,8 +210,6 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
 #pragma warning restore SA1015
 internal class NativeOverlayPluginScoped : IInternalDisposableService, INativeOverlayProvider
 {
-    private static readonly ModuleLog Log = ModuleLog.Create<NativeOverlayPluginScoped>();
-
     [ServiceManager.ServiceDependency]
     private readonly NativeOverlay nativeOverlayService = Service<NativeOverlay>.Get();
 
@@ -234,12 +230,7 @@ internal class NativeOverlayPluginScoped : IInternalDisposableService, INativeOv
     /// <inheritdoc/>
     public void AddNode(IOverlayNode node, int depthLayer)
     {
-        if (NativeOverlay.IsInvalidDepthLayer(depthLayer))
-        {
-            Log.Warning("Attempted to attach a overlay node to an invalid depth layer.");
-            return;
-        }
-
+        NativeOverlay.AssertValidDepthLayer(depthLayer);
         ThreadSafety.AssertMainThread();
 
         this.nativeOverlayService.AddNode(node, depthLayer);
@@ -253,12 +244,7 @@ internal class NativeOverlayPluginScoped : IInternalDisposableService, INativeOv
     /// <inheritdoc/>
     public void RemoveNode(IOverlayNode node, int depthLayer)
     {
-        if (NativeOverlay.IsInvalidDepthLayer(depthLayer))
-        {
-            Log.Warning("Attempted to attach a overlay node to an invalid depth layer.");
-            return;
-        }
-
+        NativeOverlay.AssertValidDepthLayer(depthLayer);
         ThreadSafety.AssertMainThread();
 
         if (this.attachedNodes.TryGetValue(depthLayer, out var nodes) && nodes.Contains(node))
