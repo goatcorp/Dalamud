@@ -274,6 +274,11 @@ internal abstract unsafe partial class NodeBase
         // Remove this node and all children from the UldManager's Objects List
         ParentUldManager->RemoveNodeFromObjectList(this);
         this.ParentUldManager = null;
+
+        foreach (var child in GetLocalChildren(this))
+        {
+            child.ParentUldManager = null;
+        }
     }
 
     private void RemoveParentAddonReferences()
