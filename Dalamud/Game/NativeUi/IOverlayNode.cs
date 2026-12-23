@@ -27,8 +27,12 @@ public interface IOverlayNode
 
     /// <summary>
     /// Callback to have you actually detach your node from this addon.
-    /// You should dispose/free your node inside this callback, and detach your node from the root node of the provided addon.
+    /// Detach your node from the root node of the provided addon.
     /// </summary>
+    /// <remarks>
+    /// Do not free your node here, it is attached again when the overlay reopens.
+    /// Free it after calling <see cref="INativeOverlayProvider.RemoveNode"/>.
+    /// </remarks>
     /// <param name="atkUnitBase">Pointer to AtkUnitBase.</param>
     void PerformDetach(AtkUnitBasePtr atkUnitBase);
 
