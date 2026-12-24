@@ -27,6 +27,7 @@ internal sealed class DevPluginsSettingsEntry : SettingsEntry
 {
     private readonly FileDialogManager fileDialogManager = new();
     private readonly Func<bool>? checkVisibility;
+    private readonly Action? locationAdded;
 
     private List<DevPluginLocationSettings> devPluginLocations = [];
     private bool devPluginLocationsChanged;
@@ -34,10 +35,11 @@ internal sealed class DevPluginsSettingsEntry : SettingsEntry
     private string devPluginLocationAddError = string.Empty;
     private bool hadDevPlugins;
 
-    public DevPluginsSettingsEntry(Func<bool>? visibility = null)
+    public DevPluginsSettingsEntry(Func<bool>? visibility = null, Action? locationAdded = null)
     {
         this.Name = LazyLoc.Localize("DalamudSettingsDevPluginLocation", "Dev Plugin Locations");
         this.checkVisibility = visibility;
+        this.locationAdded = locationAdded;
     }
 
     public override bool IsVisible => this.IsDevModeEnabled || this.hadDevPlugins;
@@ -78,7 +80,7 @@ internal sealed class DevPluginsSettingsEntry : SettingsEntry
             }
             else
             {
-                config.DevPluginLoadLocations.Add(pendingLocation);
+                config.DevPluginLoadLocations.Add(pendingLocation.Clone());
             }
         }
 
@@ -297,8 +299,7 @@ internal sealed class DevPluginsSettingsEntry : SettingsEntry
             this.devPluginTempLocation = string.Empty;
         }
 
-        // Enable ImGui asserts if a dev plugin is added, if no choice was made prior
-        Service<DalamudConfiguration>.Get().ImGuiAssertsEnabledAtStartup ??= true;
+        this.locationAdded?.Invoke();
 
         Service<BadgeManager>.Get().TryUnlockBadge("badge_plugindev", BadgeUnlockMethod.Internal, out _);
     }

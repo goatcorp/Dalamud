@@ -33,6 +33,15 @@ internal sealed class SettingsTabExperimental : SettingsTab
             c => c.DevMode ?? false,
             (v, c) => c.DevMode = v);
 
+        var startupAssertsEntry = new SettingsEntry<bool>(
+            LazyLoc.Localize("DalamudSettingEnableImGuiAssertsAtStartup", "Always enable ImGui asserts at startup"),
+            LazyLoc.Localize(
+                "DalamudSettingEnableImGuiAssertsAtStartupHint",
+                "This will enable ImGui asserts every time the game starts."),
+            c => c.ImGuiAssertsEnabledAtStartup ?? false,
+            (v, c) => c.ImGuiAssertsEnabledAtStartup = v,
+            visibility: () => this.devModeEntry.Value);
+
         this.Entries =
         [
             new SettingsEntry<bool>(
@@ -61,7 +70,9 @@ internal sealed class SettingsTabExperimental : SettingsTab
                     "Restore plugins you have previously hidden from the plugin installer."),
                 () =>
                 {
-                    Service<DalamudConfiguration>.Get().HiddenPluginInternalName.Clear();
+                    var configuration = Service<DalamudConfiguration>.Get();
+                    configuration.HiddenPluginInternalName.Clear();
+                    configuration.QueueSave();
                 }),
 
             new GapSettingsEntry(5, true),
@@ -88,7 +99,13 @@ internal sealed class SettingsTabExperimental : SettingsTab
                         "These can sometimes cause plugins to behave differently. If you are encountering issues, please try again with developer mode disabled."))),
 
             new DevPluginsSettingsEntry(
-                visibility: () => this.devModeEntry.Value),
+                visibility: () => this.devModeEntry.Value,
+                locationAdded: () =>
+                {
+                    // Enable ImGui asserts if a dev plugin is added, if no choice was made prior
+                    if (Service<DalamudConfiguration>.Get().ImGuiAssertsEnabledAtStartup is null)
+                        startupAssertsEntry.Value = true;
+                }),
 
             new SettingsEntry<bool>(
                 LazyLoc.Localize("DalamudSettingEnableImGuiAsserts", "Enable ImGui asserts"),
@@ -100,14 +117,7 @@ internal sealed class SettingsTabExperimental : SettingsTab
                 (v, _) => Service<InterfaceManager>.Get().ShowAsserts = v,
                 visibility: () => this.devModeEntry.Value),
 
-            new SettingsEntry<bool>(
-                LazyLoc.Localize("DalamudSettingEnableImGuiAssertsAtStartup", "Always enable ImGui asserts at startup"),
-                LazyLoc.Localize(
-                    "DalamudSettingEnableImGuiAssertsAtStartupHint",
-                    "This will enable ImGui asserts every time the game starts."),
-                c => c.ImGuiAssertsEnabledAtStartup ?? false,
-                (v, c) => c.ImGuiAssertsEnabledAtStartup = v,
-                visibility: () => this.devModeEntry.Value),
+            startupAssertsEntry,
 
             new GapSettingsEntry(5, true),
 
