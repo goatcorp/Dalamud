@@ -118,6 +118,9 @@ internal sealed class SettingsTabDtr : SettingsTab
                     ignore.Add(title);
 
                 this.unsavedWasShown.TryAdd(title, isShown);
+                if (this.unsavedWasShown[title] == nextIsShow)
+                    this.unsavedWasShown.Remove(title);
+
                 dtrBar.MakeDirty(title);
             }
 
@@ -158,6 +161,9 @@ internal sealed class SettingsTabDtr : SettingsTab
         var restored = this.unsavedWasShown.Where(x => !x.Value).Select(x => x.Key);
         configuration.DtrIgnore = [.. unchanged, .. restored];
         this.unsavedWasShown.Clear();
+
+        // Unsaved edits may already be saved if something else saved the config while this tab was open
+        configuration.QueueSave();
 
         base.OnClose();
     }
