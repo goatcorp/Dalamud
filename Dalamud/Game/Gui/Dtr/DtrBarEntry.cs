@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Numerics;
 
 using Dalamud.Configuration.Internal;
@@ -85,6 +86,16 @@ public interface IDtrBarEntry : IReadOnlyDtrBarEntry, IDisposable
     /// Gets or sets a value specifying the requested minimum width to make this entry.
     /// </summary>
     new ushort MinimumWidth { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the user has hidden this entry from view through the Dalamud settings.
+    /// You can use this to expose a toggle to users that is synced with the enable state in the Dalamud settings.
+    /// </summary>
+    /// <remarks>
+    /// Setting this changes and saves the user's Dalamud settings. Only set it in response to user input, such as a
+    /// toggle in your settings. Use <see cref="Shown"/> to control visibility from code.
+    /// </remarks>
+    new bool UserHidden { get; set; }
 
     /// <summary>
     /// Gets or sets an action to be invoked when the user clicks on the dtr entry.
@@ -177,9 +188,23 @@ internal sealed unsafe class DtrBarEntry : IDisposable, IDtrBarEntry
         }
     }
 
-    /// <inheritdoc/>
+    /// <inheritdoc cref="IDtrBarEntry.UserHidden" />
     [Api16ToDo("Maybe make this config scoped to internal name?")]
-    public bool UserHidden => this.configuration.DtrIgnore?.Contains(this.Title) ?? false;
+    public bool UserHidden
+    {
+        get => this.configuration.DtrIgnore?.Contains(this.Title) ?? false;
+        set
+        {
+            if (value == this.UserHidden)
+                return;
+
+            var others = (this.configuration.DtrIgnore ?? []).Where(x => x != this.Title);
+            this.configuration.DtrIgnore = value ? [.. others, this.Title] : [.. others];
+            this.configuration.QueueSave();
+
+            this.Dirty = true;
+        }
+    }
 
     /// <inheritdoc/>
     public (Vector2 Min, Vector2 Max) ScreenBounds
