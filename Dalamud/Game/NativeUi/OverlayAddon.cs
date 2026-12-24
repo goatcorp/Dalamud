@@ -29,6 +29,12 @@ internal class OverlayAddon : NativeAddon
     /// <param name="node">Node to attach.</param>
     public unsafe void AttachNode(IOverlayNode node)
     {
+        if (this.queuedNodes.Contains(node) || this.attachedNodes.Contains(node))
+        {
+            this.Log.Warning("[OverlayAddon] Attempted to attach an already attached node {Name}", node.GetType().Name);
+            return;
+        }
+
         if (!this.IsOpen)
         {
             this.queuedNodes.Add(node);
@@ -63,7 +69,17 @@ internal class OverlayAddon : NativeAddon
         // If it has been attached, remove and actually detach it.
         if (this.attachedNodes.Remove(node))
         {
-            node.PerformDetach(this.InternalAddon);
+            try
+            {
+                if (node.GetAsAtkResNode() is not null)
+                {
+                    node.PerformDetach(this.InternalAddon);
+                }
+            }
+            catch (Exception e)
+            {
+                this.Log.Error(e, "An exception occurred while detaching {nodeType}", node.GetType().Name);
+            }
 
             this.InternalAddon->UldManager.UpdateDrawNodeList();
             this.InternalAddon->UpdateCollisionNodeList(false);
@@ -77,8 +93,15 @@ internal class OverlayAddon : NativeAddon
 
         foreach (var node in this.queuedNodes)
         {
-            node.PerformAttach(this.InternalAddon);
-            this.attachedNodes.Add(node);
+            try
+            {
+                node.PerformAttach(this.InternalAddon);
+                this.attachedNodes.Add(node);
+            }
+            catch (Exception e)
+            {
+                this.Log.Error(e, "An exception occurred while attaching {nodeType}", node.GetType().Name);
+            }
         }
 
         this.queuedNodes.Clear();
@@ -94,7 +117,14 @@ internal class OverlayAddon : NativeAddon
 
         foreach (var node in this.attachedNodes)
         {
-            node.Update();
+            try
+            {
+                node.Update();
+            }
+            catch (Exception e)
+            {
+                this.Log.Error(e, "An exception occurred while updating {nodeType}", node.GetType().Name);
+            }
         }
     }
 
@@ -105,8 +135,15 @@ internal class OverlayAddon : NativeAddon
         // We will need to re-attach these nodes once the overlay is reopened.
         foreach (var node in this.attachedNodes)
         {
-            node.PerformDetach(this.InternalAddon);
-            this.queuedNodes.Add(node);
+            try
+            {
+                node.PerformDetach(this.InternalAddon);
+                this.queuedNodes.Add(node);
+            }
+            catch (Exception e)
+            {
+                this.Log.Error(e, "An exception occurred while detaching {nodeType}", node.GetType().Name);
+            }
         }
 
         this.attachedNodes.Clear();

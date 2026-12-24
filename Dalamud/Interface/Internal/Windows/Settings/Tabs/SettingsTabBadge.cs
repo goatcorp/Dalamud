@@ -30,6 +30,23 @@ internal sealed class SettingsTabBadge : SettingsTab
             LazyLoc.Localize("DalamudSettingsShowBadgesOnTitleScreenHint", "If enabled, your unlocked badges will also be shown on the title screen."),
             c => c.ShowBadgesOnTitleScreen,
             (v, c) => c.ShowBadgesOnTitleScreen = v),
+
+        new EnumSettingsEntry<BadgeCorner>(
+            LazyLoc.Localize("DalamudSettingsBadgeCorner", "Badge position"),
+            LazyLoc.Localize("DalamudSettingsBadgeCornerHint", "The corner of the title screen your badges are shown from."),
+            c => c.TitleScreenBadgeCorner,
+            (v, c) => c.TitleScreenBadgeCorner = v,
+            fallbackValue: BadgeCorner.TopRight)
+        {
+            FriendlyEnumNameGetter = x => x switch
+            {
+                BadgeCorner.TopRight => Loc.Localize("DalamudSettingsBadgeCornerTopRight", "Top right"),
+                BadgeCorner.TopLeft => Loc.Localize("DalamudSettingsBadgeCornerTopLeft", "Top left"),
+                BadgeCorner.BottomRight => Loc.Localize("DalamudSettingsBadgeCornerBottomRight", "Bottom right"),
+                BadgeCorner.BottomLeft => Loc.Localize("DalamudSettingsBadgeCornerBottomLeft", "Bottom left"),
+                _ => "<invalid>",
+            },
+        },
     ];
 
     public override void Draw()
@@ -86,24 +103,28 @@ internal sealed class SettingsTabBadge : SettingsTab
         var badgeTexture = Service<DalamudAssetManager>.Get().GetDalamudTextureWrap(DalamudAsset.BadgeAtlas);
         foreach (var badge in haveBadges)
         {
-            var uvs = badge.GetIconUv(badgeTexture.Width, badgeTexture.Height);
+            var uvs = badge.GetTrimmedIconUv(badgeTexture.Size);
             var sectionSize = ImGuiHelpers.GlobalScale * 66;
+
+            var slotSize = ImGuiHelpers.ScaledVector2(64, 64);
+            var trimmedSize = (uvs.Uv1 - uvs.Uv0) * badgeTexture.Size;
+            var iconSize = trimmedSize * MathF.Min(slotSize.X / trimmedSize.X, slotSize.Y / trimmedSize.Y);
 
             var startCursor = ImGui.GetCursorPos();
 
             ImGui.SetCursorPos(startCursor);
 
-            var iconSize = ImGuiHelpers.ScaledVector2(64, 64);
             var cursorBeforeImage = ImGui.GetCursorPos();
             var rectOffset = ImGui.GetWindowContentRegionMin() + ImGui.GetWindowPos();
 
-            if (ImGui.IsRectVisible(rectOffset + cursorBeforeImage, rectOffset + cursorBeforeImage + iconSize))
+            if (ImGui.IsRectVisible(rectOffset + cursorBeforeImage, rectOffset + cursorBeforeImage + slotSize))
             {
+                ImGui.SetCursorPos(cursorBeforeImage + ((slotSize - iconSize) / 2));
                 ImGui.Image(badgeTexture.Handle, iconSize, uvs.Uv0, uvs.Uv1);
-                ImGui.SameLine();
                 ImGui.SetCursorPos(cursorBeforeImage);
             }
 
+            ImGui.Dummy(slotSize);
             ImGui.SameLine();
 
             ImGuiHelpers.ScaledDummy(5);

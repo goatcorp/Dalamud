@@ -11,6 +11,7 @@ using Dalamud.Game.Text;
 using Dalamud.Interface;
 using Dalamud.Interface.FontIdentifier;
 using Dalamud.Interface.Internal;
+using Dalamud.Interface.Internal.Badge;
 using Dalamud.Interface.Internal.ReShadeHandling;
 using Dalamud.Interface.Style;
 using Dalamud.Interface.Windowing.Persistence;
@@ -282,6 +283,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public bool IsGamepadNavigationEnabled { get; set; } = true;
 
     /// <summary>
+    /// Gets or sets a value indicating whether gamepad navigation turns off once the last navigable window closes.
+    /// </summary>
+    public bool AutoExitGamepadNavigation { get; set; } = false;
+
+    /// <summary>
     /// Gets or sets a value indicating whether focus management is enabled.
     /// </summary>
     public bool IsFocusManagementEnabled { get; set; } = true;
@@ -542,6 +548,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets addon config entries, used to determine where a custom native window will open at.
     /// </summary>
     public Dictionary<string, AddonConfig> AddonConfigEntries { get; set; } = [];
+  
+    /// <summary>
+    /// Gets or sets the corner of the title screen that badges are shown from.
+    /// </summary>
+    public BadgeCorner TitleScreenBadgeCorner { get; set; } = BadgeCorner.TopRight;
 
     /// <summary>
     /// Gets or sets a orderd list of plugin entries for <see cref="ITooltip"/> service.

@@ -103,18 +103,15 @@ internal abstract unsafe partial class NodeBase : IDisposable
     /// </remarks>
     public void Dispose()
     {
+        if (this.IsDisposed)
+        {
+            return;
+        }
+
+        ThreadSafety.AssertMainThread();
+
         try
         {
-            if (this.IsDisposed)
-            {
-                return;
-            }
-
-            if (!ThreadSafety.IsMainThread)
-            {
-                return;
-            }
-
             foreach (var child in this.ChildNodes.ToList())
             {
                 child.suppressAddonUpdate = true;

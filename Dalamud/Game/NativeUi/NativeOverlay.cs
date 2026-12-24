@@ -6,6 +6,7 @@ using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Hooking;
 using Dalamud.IoC;
 using Dalamud.IoC.Internal;
+using Dalamud.Logging.Internal;
 using Dalamud.NativeUi.BaseTypes.Addon;
 using Dalamud.Plugin.Services;
 using Dalamud.Utility;
@@ -19,10 +20,19 @@ namespace Dalamud.Game.NativeUi;
 /// Service api implementation providing devs with access to managing native ui elements in overlay addons.
 /// </summary>
 [ServiceManager.EarlyLoadedService]
-internal sealed unsafe class NativeOverlay : IInternalDisposableService, INativeOverlay
+internal sealed unsafe class NativeOverlay : IInternalDisposableService, INativeOverlayProvider
 {
+    // Need to know this before the game creates RaptureAtkUnitManager, so hardcoded here.
+    // TODO: Maybe CS could expose the length of fixed size arrays ahead of time
+    private const int DepthLayerCount = 13;
+
+    private static readonly ModuleLog Log = ModuleLog.Create<NativeOverlay>();
+
     [ServiceManager.ServiceDependency]
     private readonly AddonLifecycle addonLifecycle = Service<AddonLifecycle>.Get();
+
+    [ServiceManager.ServiceDependency]
+    private readonly Framework frameworkService = Service<Framework>.Get();
 
     private readonly Dictionary<int, OverlayAddon> overlayAddons = [];
 
@@ -35,7 +45,9 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
     private NativeOverlay()
     {
         this.fireCallbackHook = Hook<AtkUnitBase.Delegates.FireCallback>.FromAddress(AtkUnitBase.Addresses.FireCallback.Value, this.OnFireCallback);
-        this.fireCallbackHook.Enable();
+        // this.fireCallbackHook.Enable(); // Disabled for now, this will need to be enabled if dalamud creates any normal Native UI windows (non-overlay).
+
+        this.AllocateAddons();
 
         this.addonNameplateSetupListener = new AddonLifecycleEventListener(AddonEvent.PostSetup, "NamePlate", this.OnNameplateSetup);
         this.addonNameplateFinalizeListener = new AddonLifecycleEventListener(AddonEvent.PreFinalize, "NamePlate", this.OnNameplateFinalize);
@@ -43,13 +55,13 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         this.addonLifecycle.RegisterListener(this.addonNameplateSetupListener);
         this.addonLifecycle.RegisterListener(this.addonNameplateFinalizeListener);
 
-        // If dalamud is injected after login, build overlays asap.
+        // If dalamud is injected after login, open overlays asap.
         var unitManager = RaptureAtkUnitManager.Instance();
         if (unitManager is not null)
         {
             if (unitManager->GetAddonByName("NamePlate") is not null)
             {
-                Service<Framework>.Get().RunOnFrameworkThread(this.BuildAllOverlays);
+                Service<Framework>.Get().RunOnFrameworkThread(this.OpenAllOverlays);
             }
         }
     }
@@ -62,7 +74,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         this.addonLifecycle.UnregisterListener(this.addonNameplateSetupListener);
         this.addonLifecycle.UnregisterListener(this.addonNameplateFinalizeListener);
 
-        Service<Framework>.Get().RunOnFrameworkThread(() =>
+        this.frameworkService.RunOnFrameworkThread(() =>
         {
             foreach (var (_, addon) in this.overlayAddons)
             {
@@ -74,6 +86,8 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
     /// <inheritdoc/>
     public void AddNode(IOverlayNode node, int depthLayer)
     {
+        AssertValidDepthLayer(depthLayer);
+
         if (node.GetAsAtkResNode() is null) return;
 
         ThreadSafety.AssertMainThread();
@@ -87,7 +101,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
     /// <inheritdoc/>
     public void RemoveNode(IOverlayNode node, int depthLayer)
     {
-        if (node.GetAsAtkResNode() is null) return;
+        AssertValidDepthLayer(depthLayer);
 
         ThreadSafety.AssertMainThread();
 
@@ -97,9 +111,21 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         }
     }
 
+    /// <summary>
+    /// Throws if the provided depth layer is invalid.
+    /// </summary>
+    /// <param name="depthLayer">The depth layer to check.</param>
+    internal static void AssertValidDepthLayer(int depthLayer)
+    {
+        if (depthLayer is < 0 or >= DepthLayerCount)
+        {
+            throw new ArgumentOutOfRangeException(nameof(depthLayer), "Attempted to use an invalid depth layer value for INativeOverlay Service.");
+        }
+    }
+
     private void OnNameplateSetup(AddonEvent type, AddonArgs args)
     {
-        this.BuildAllOverlays();
+        this.OpenAllOverlays();
     }
 
     private void OnNameplateFinalize(AddonEvent type, AddonArgs args)
@@ -110,31 +136,29 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         }
     }
 
-    private void BuildAllOverlays()
+    // Allocate all addons upon service construction.
+    private void AllocateAddons()
     {
-        var layerCount = RaptureAtkUnitManager.Instance()->DepthLayers.Length;
-
-        foreach (var index in Enumerable.Range(0, layerCount))
+        foreach (var index in Enumerable.Range(0, DepthLayerCount))
         {
-            if (this.overlayAddons.TryGetValue(index, out var addon))
+            var newAddon = new OverlayAddon
             {
-                addon.Open();
-            }
-            else
-            {
-                var newAddon = new OverlayAddon
-                {
-                    InternalName = $"_DalamudOverlay_Layer{index}",
-                    Title = "Dalamud Overlay Addon",
-                    Subtitle = $"Layer {index}",
-                    Size = AtkStage.Instance()->ScreenSize,
-                    DepthLayer = index + 1,
-                };
+                InternalName = $"_DalamudOverlay_Layer{index}",
+                Title = "Dalamud Overlay Addon",
+                Subtitle = $"Layer {index}",
+                DepthLayer = index + 1,
+            };
 
-                newAddon.Open();
+            this.overlayAddons.Add(index, newAddon);
+        }
+    }
 
-                this.overlayAddons.Add(index, newAddon);
-            }
+    private void OpenAllOverlays()
+    {
+        foreach (var (_, addon) in this.overlayAddons)
+        {
+            addon.Size = AtkStage.Instance()->ScreenSize;
+            addon.Open();
         }
     }
 
@@ -156,8 +180,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         }
         catch (Exception e)
         {
-            System.Console.WriteLine(e);
-            throw;
+            Log.Error(e, "Exception handling OnFireCallback.");
         }
 
         return this.fireCallbackHook!.Original(thisPtr, valueCount, values, close);
@@ -170,46 +193,37 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
 [PluginInterface]
 [ServiceManager.ScopedService]
 #pragma warning disable SA1015
-[ResolveVia<INativeOverlay>]
+[ResolveVia<INativeOverlayProvider>]
 #pragma warning restore SA1015
-internal class NativeOverlayPluginScoped : IInternalDisposableService, INativeOverlay
+internal class NativeOverlayPluginScoped : IInternalDisposableService, INativeOverlayProvider
 {
     [ServiceManager.ServiceDependency]
     private readonly NativeOverlay nativeOverlayService = Service<NativeOverlay>.Get();
 
+    [ServiceManager.ServiceDependency]
+    private readonly Framework frameworkService = Service<Framework>.Get();
+
     private readonly Dictionary<int, List<IOverlayNode>> attachedNodes = [];
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="NativeOverlayPluginScoped"/> class.
-    /// </summary>
-    internal NativeOverlayPluginScoped()
-    {
-        foreach (var (layer, nodeList) in this.attachedNodes)
-        {
-            foreach (var node in nodeList)
-            {
-                this.nativeOverlayService.RemoveNode(node, layer);
-            }
-        }
-
-        this.attachedNodes.Clear();
-    }
 
     /// <inheritdoc/>
     void IInternalDisposableService.DisposeService()
     {
-        foreach (var (layer, nodeList) in this.attachedNodes)
+        this.frameworkService.RunOnFrameworkThread(() =>
         {
-            foreach (var node in nodeList)
+            foreach (var (layer, nodeList) in this.attachedNodes)
             {
-                this.nativeOverlayService.RemoveNode(node, layer);
+                foreach (var node in nodeList)
+                {
+                    this.nativeOverlayService.RemoveNode(node, layer);
+                }
             }
-        }
+        }).Wait();
     }
 
     /// <inheritdoc/>
     public void AddNode(IOverlayNode node, int depthLayer)
     {
+        NativeOverlay.AssertValidDepthLayer(depthLayer);
         ThreadSafety.AssertMainThread();
 
         this.nativeOverlayService.AddNode(node, depthLayer);
@@ -223,6 +237,7 @@ internal class NativeOverlayPluginScoped : IInternalDisposableService, INativeOv
     /// <inheritdoc/>
     public void RemoveNode(IOverlayNode node, int depthLayer)
     {
+        NativeOverlay.AssertValidDepthLayer(depthLayer);
         ThreadSafety.AssertMainThread();
 
         if (this.attachedNodes.TryGetValue(depthLayer, out var nodes) && nodes.Contains(node))

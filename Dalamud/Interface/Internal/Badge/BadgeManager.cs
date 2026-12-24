@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
 
 using Dalamud.Configuration.Internal;
@@ -17,15 +18,35 @@ internal class BadgeManager : IServiceType
     [
         new(() => "Test Badge",
             () => "Awarded for testing badges.",
+            Artist: "goat",
             0,
+            new Rectangle(189, 301, 526, 514),
             "937e8d5fbb48bd4949536cd65b8d35c426b80d2f830c5c308e2cdec422ae2244",
             BadgeUnlockMethod.User),
 
         new(() => "Fundraiser #1 Donor",
-            () => "Awarded for participating in the first patch fundraiser.",
+            () => "Awarded for participating in the first charity fundraiser.",
+            Artist: "Berneri",
             1,
+            new Rectangle(118, 235, 595, 587),
             "56e752257bd0cbb2944f95cc7b3cb3d0db15091dd043f7a195ed37028d079322",
-            BadgeUnlockMethod.User)
+            BadgeUnlockMethod.User),
+
+        new(() => "Fundraiser #2 Donor",
+            () => "Awarded for participating in the second charity fundraiser.",
+            Artist: "Berneri",
+            2,
+            new Rectangle(194, 1, 650, 816),
+            "88ef8f9aae7e6eeb9f52d2daf3d94612485e32b2accca5a4a6150fbe13785a3a",
+            BadgeUnlockMethod.User),
+
+        new(() => "Lv. 1 Plugin Developer",
+            () => "Awarded for adding a dev plugin.",
+            Artist: "Alligator",
+            3,
+            new Rectangle(2, 219, 807, 600),
+            "f86e6970c592626b4490dee4795af3104e8bab42616e1b14662c060a2154935d", // badge_plugindev
+            BadgeUnlockMethod.Internal),
     ];
 
     private readonly List<int> unlockedBadgeIndices = [];
@@ -63,7 +84,7 @@ internal class BadgeManager : IServiceType
         var sha256 = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(password));
         var hashString = Convert.ToHexString(sha256);
 
-        foreach (var (idx, badge) in this.badges.Where(x => x.UnlockMethod == method || method == BadgeUnlockMethod.Startup).Index())
+        foreach (var (idx, badge) in this.badges.Index().Where(x => x.Item.UnlockMethod == method || method == BadgeUnlockMethod.Startup))
         {
             if (!this.unlockedBadgeIndices.Contains(idx) && badge.UnlockSha256.Equals(hashString, StringComparison.OrdinalIgnoreCase))
             {

@@ -448,7 +448,7 @@ internal sealed unsafe partial class Win32InputHandler : IImGuiInputHandler
 
             // this never seemed to work reasonably, but I'll leave it for now
             case WM.WM_SETCURSOR:
-                if (io.WantCaptureMouse)
+                if (io.WantCaptureMouse && this.UpdateCursor)
                 {
                     if (LOWORD(lParam) == HTCLIENT && this.UpdateMouseCursor())
                     {

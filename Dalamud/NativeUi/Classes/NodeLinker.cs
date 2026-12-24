@@ -24,11 +24,11 @@ internal static unsafe class NodeLinker
             parentNode->ChildNode = node->PrevSiblingNode != null
                                         ? node->PrevSiblingNode
                                         : node->NextSiblingNode;
+        }
 
-            if (parentNode->GetNodeType() is not NodeType.Component && parentNode->ChildCount > 0)
-            {
-                parentNode->ChildCount--;
-            }
+        if (parentNode is not null && parentNode->GetNodeType() is not NodeType.Component && parentNode->ChildCount > 0)
+        {
+            parentNode->ChildCount--;
         }
 
         if (node->PrevSiblingNode != null)
@@ -139,11 +139,6 @@ internal static unsafe class NodeLinker
         {
             EmplaceBefore(node, previous);
         }
-
-        if (attachTargetNode->ParentNode->GetNodeType() is not NodeType.Component)
-        {
-            attachTargetNode->ParentNode->ChildCount++;
-        }
     }
 
     private static void EmplaceAfterSiblings(AtkResNode* node, AtkResNode* attachTargetNode)
@@ -160,11 +155,6 @@ internal static unsafe class NodeLinker
         if (previous is not null)
         {
             EmplaceAfter(node, previous);
-        }
-
-        if (attachTargetNode->ParentNode->GetNodeType() is not NodeType.Component)
-        {
-            attachTargetNode->ParentNode->ChildCount++;
         }
     }
 

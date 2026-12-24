@@ -135,7 +135,7 @@ public enum DalamudAsset
     /// <see cref="DalamudAssetPurpose.TextureFromPng"/>: Atlas containing badges.
     /// </summary>
     [DalamudAsset(DalamudAssetPurpose.TextureFromPng)]
-    [DalamudAssetPath("UIRes", "badgeAtlas.png")]
+    [DalamudAssetPath("UIRes", "badgeAtlasV2.png")]
     BadgeAtlas = 1015,
 
     /// <summary>

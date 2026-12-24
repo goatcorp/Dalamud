@@ -17,6 +17,7 @@ using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Agent;
 using Dalamud.Game.ClientState;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.GamePad;
 using Dalamud.Game.ClientState.Keys;
 using Dalamud.Game.Gui;
 using Dalamud.Hooking;
@@ -71,7 +72,7 @@ internal class DalamudInterface : IInternalDisposableService
     private readonly ColorDemoWindow colorDemoWindow;
     private readonly ComponentDemoWindow componentDemoWindow;
     private readonly DataWindow dataWindow;
-    private readonly GamepadModeNotifierWindow gamepadModeNotifierWindow;
+    private readonly GamepadModeNotifier gamepadModeNotifier;
     private readonly ConsoleWindow consoleWindow;
     private readonly PluginStatWindow pluginStatWindow;
     private readonly PluginInstallerWindow pluginWindow;
@@ -130,7 +131,7 @@ internal class DalamudInterface : IInternalDisposableService
         this.colorDemoWindow = new ColorDemoWindow { IsOpen = false };
         this.componentDemoWindow = new ComponentDemoWindow { IsOpen = false };
         this.dataWindow = new DataWindow(this.WindowSystem) { IsOpen = false };
-        this.gamepadModeNotifierWindow = new GamepadModeNotifierWindow { IsOpen = false };
+        this.gamepadModeNotifier = new GamepadModeNotifier(fontAtlasFactory);
         this.consoleWindow = new ConsoleWindow(configuration) { IsOpen = configuration.LogOpenAtStartup };
         this.pluginStatWindow = new PluginStatWindow { IsOpen = false };
         this.pluginWindow = new PluginInstallerWindow(pluginImageCache, configuration) { IsOpen = false };
@@ -167,7 +168,6 @@ internal class DalamudInterface : IInternalDisposableService
         this.WindowSystem.AddWindow(this.colorDemoWindow);
         this.WindowSystem.AddWindow(this.componentDemoWindow);
         this.WindowSystem.AddWindow(this.dataWindow);
-        this.WindowSystem.AddWindow(this.gamepadModeNotifierWindow);
         this.WindowSystem.AddWindow(this.consoleWindow);
         this.WindowSystem.AddWindow(this.pluginStatWindow);
         this.WindowSystem.AddWindow(this.pluginWindow);
@@ -280,6 +280,7 @@ internal class DalamudInterface : IInternalDisposableService
 
         this.changelogWindow.Dispose();
         this.consoleWindow.Dispose();
+        this.gamepadModeNotifier.Dispose();
         this.pluginWindow.Dispose();
         this.titleScreenMenuWindow.Dispose();
     }
@@ -318,11 +319,6 @@ internal class DalamudInterface : IInternalDisposableService
     /// Opens the dev menu bar.
     /// </summary>
     public void OpenDevMenu() => this.isImGuiDrawDevMenu = true;
-
-    /// <summary>
-    /// Opens the <see cref="GamepadModeNotifierWindow"/>.
-    /// </summary>
-    public void OpenGamepadModeNotifierWindow() => this.gamepadModeNotifierWindow.IsOpen = true;
 
     /// <summary>
     /// Opens the <see cref="ConsoleWindow"/>.
@@ -433,15 +429,6 @@ internal class DalamudInterface : IInternalDisposableService
 
     #endregion
 
-    #region Close
-
-    /// <summary>
-    /// Closes the <see cref="GamepadModeNotifierWindow"/>.
-    /// </summary>
-    public void CloseGamepadModeNotifierWindow() => this.gamepadModeNotifierWindow.IsOpen = false;
-
-    #endregion
-
     #region Toggle
 
     /// <summary>
@@ -476,11 +463,6 @@ internal class DalamudInterface : IInternalDisposableService
     /// Toggles the dev menu bar.
     /// </summary>
     public void ToggleDevMenu() => this.isImGuiDrawDevMenu ^= true;
-
-    /// <summary>
-    /// Toggles the <see cref="GamepadModeNotifierWindow"/>.
-    /// </summary>
-    public void ToggleGamepadModeNotifierWindow() => this.gamepadModeNotifierWindow.Toggle();
 
     /// <summary>
     /// Toggles the <see cref="ConsoleWindow"/>.
@@ -598,6 +580,8 @@ internal class DalamudInterface : IInternalDisposableService
             }
 #endif
 
+        this.DrawGamepadNotifier();
+
         if (!this.hasDrawError && !this.isDrawSuppressed)
         {
             try
@@ -639,6 +623,28 @@ internal class DalamudInterface : IInternalDisposableService
 
         if (this.hasDrawError)
             this.DrawInternalErrorWindow();
+    }
+
+    /// <summary>
+    /// Draws the gamepad mode notifier while inputs are caught.
+    /// </summary>
+    private void DrawGamepadNotifier()
+    {
+        var gamepadState = Service<GamepadState>.GetNullable();
+        if (gamepadState?.EnableGamepadNav != true)
+        {
+            return;
+        }
+
+        try
+        {
+            this.gamepadModeNotifier.Draw();
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Error drawing gamepad mode notifier, disabling gamepad mode");
+            gamepadState.EnableGamepadNav = false;
+        }
     }
 
     private void DrawInternalErrorWindow()
@@ -694,13 +700,25 @@ internal class DalamudInterface : IInternalDisposableService
             "###TitleScreenBadgeWindow"u8,
             ImGuiWindowFlags.NoInputs | ImGuiWindowFlags.NoDocking | ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoMove |
             ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoFocusOnAppearing | ImGuiWindowFlags.NoBringToFrontOnFocus |
-            ImGuiWindowFlags.NoNav);
+            ImGuiWindowFlags.NoNav | ImGuiWindowFlags.NoScrollbar);
 
         var badgeAtlas = Service<DalamudAssetManager>.Get().GetDalamudTextureWrap(DalamudAsset.BadgeAtlas);
         var badgeSize = ImGuiHelpers.GlobalScale * 80;
-        var spacing = ImGuiHelpers.GlobalScale * 10;
+
+        var iconSize = BadgeInfo.GetIconSize(badgeSize);
+        var overhang = (iconSize - new Vector2(badgeSize)) / 2;
+
+        var spacing = ImGuiHelpers.GlobalScale * 45;
         const float margin = 60f;
-        var startPos = vp.Pos + new Vector2(vp.Size.X - margin, margin);
+        const float tooltipIconScale = 0.5f;
+
+        var corner = this.configuration.TitleScreenBadgeCorner;
+        var isLeft = corner is BadgeCorner.TopLeft or BadgeCorner.BottomLeft;
+        var isTop = corner is BadgeCorner.TopLeft or BadgeCorner.TopRight;
+        var startPos = new Vector2(
+            isLeft ? margin : vp.Size.X - margin - badgeSize,
+            isTop ? margin : vp.Size.Y - margin - badgeSize);
+        var step = isLeft ? badgeSize + spacing : -(badgeSize + spacing);
 
         // Use the mouse position in screen space for hover detection because the usual ImGui hover checks
         // don't work with this full-viewport overlay window setup.
@@ -710,16 +728,14 @@ internal class DalamudInterface : IInternalDisposableService
         {
             var uvs = badge.GetIconUv(badgeAtlas.Width, badgeAtlas.Height);
 
-            startPos.X -= badgeSize;
-            ImGui.SetCursorPos(startPos);
-            ImGui.Image(badgeAtlas.Handle, new Vector2(badgeSize), uvs.Uv0, uvs.Uv1);
+            ImGui.SetCursorPos(startPos - overhang);
+            ImGui.Image(badgeAtlas.Handle, iconSize, uvs.Uv0, uvs.Uv1);
 
-            // Get the actual screen-space bounds of the image we just drew
-            var badgeMin = ImGui.GetItemRectMin();
-            var badgeMax = ImGui.GetItemRectMax();
+            // Get the actual screen-space bounds of the badge body we just drew
+            var badgeMin = ImGui.GetItemRectMin() + overhang;
+            var badgeMax = ImGui.GetItemRectMax() - overhang;
 
-            // add spacing to the left for the next badge
-            startPos.X -= spacing;
+            startPos.X += step;
 
             // Manual hit test using mouse position
             if (mouse.X >= badgeMin.X && mouse.X <= badgeMax.X && mouse.Y >= badgeMin.Y && mouse.Y <= badgeMax.Y)
@@ -730,6 +746,17 @@ internal class DalamudInterface : IInternalDisposableService
                 ImGui.Separator();
                 ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, badge.Description());
                 ImGui.PopTextWrapPos();
+
+                var trimmed = badge.GetTrimmedIconUv(badgeAtlas.Size);
+                var previewSize = (trimmed.Uv1 - trimmed.Uv0) * badgeAtlas.Size * tooltipIconScale;
+                ImGui.Separator();
+                ImGui.Image(badgeAtlas.Handle, previewSize, trimmed.Uv0, trimmed.Uv1);
+
+                if (!string.IsNullOrEmpty(badge.Artist))
+                {
+                    ImGui.TextColored(ImGuiColors.DalamudGrey, string.Format(Loc.Localize("DalamudBadgeArtist", "Art by {0}"), badge.Artist));
+                }
+
                 ImGui.EndTooltip();
             }
         }
