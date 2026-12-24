@@ -554,13 +554,13 @@ public readonly struct RentedSeStringBuilder() : IResettable, IDisposable
     public SeStringBuilder PushDalamudLink(DalamudLinkPayload payload) => this.Builder.PushDalamudLink(payload);
 
     /// <inheritdoc cref="SeStringBuilderExtensions.PushItemLink(SeStringBuilder, uint, ReadOnlySeString)"/>
-    public SeStringBuilder PushItemLink(uint itemId, string? displayNameOverride = null) => this.Builder.PushItemLink(itemId, displayNameOverride);
+    public SeStringBuilder PushItemLink(uint itemId, ReadOnlySeString displayNameOverride = default) => this.Builder.PushItemLink(itemId, displayNameOverride);
 
     /// <inheritdoc cref="SeStringBuilderExtensions.PushItemLink(SeStringBuilder, uint, ItemKind, ReadOnlySeString)"/>
-    public SeStringBuilder PushItemLink(uint baseItemId, ItemKind itemKind, string? displayNameOverride = null) => this.Builder.PushItemLink(baseItemId, itemKind, displayNameOverride);
+    public SeStringBuilder PushItemLink(uint baseItemId, ItemKind itemKind, ReadOnlySeString displayNameOverride = default) => this.Builder.PushItemLink(baseItemId, itemKind, displayNameOverride);
 
     /// <inheritdoc cref="SeStringBuilderExtensions.PushItemLink(SeStringBuilder, Item, bool, ReadOnlySeString)"/>
-    public SeStringBuilder PushItemLink(Item item, bool isHq, string? displayNameOverride = null) => this.Builder.PushItemLink(item, isHq, displayNameOverride);
+    public SeStringBuilder PushItemLink(Item item, bool isHq, ReadOnlySeString displayNameOverride = default) => this.Builder.PushItemLink(item, isHq, displayNameOverride);
 
     /// <inheritdoc cref="SeStringBuilderExtensions.PushPartyFinderLink(SeStringBuilder, uint, string, bool)"/>
     public SeStringBuilder PushPartyFinderLink(uint listingId, string recruiterName, bool isCrossWorld = false) => this.Builder.PushPartyFinderLink(listingId, recruiterName, isCrossWorld);
