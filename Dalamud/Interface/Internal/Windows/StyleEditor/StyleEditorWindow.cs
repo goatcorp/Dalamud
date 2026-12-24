@@ -410,7 +410,7 @@ public class StyleEditorWindow : Window
 
                 ImGuiHelpers.ScaledDummy(5);
 
-                ImGui.TextWrapped(Loc.Localize("StyleEditorWindowBgBlurTint", "Background Blur Tint (Active Window)"));
+                ImGui.TextWrapped(Loc.Localize("StyleEditorWindowBgBlurTintActive", "Background Blur Tint (Active Window)"));
                 var tintActive = workStyleV1.WindowBlurTintActive;
                 if (ImGui.ColorEdit4(
                         $"###blurTintActive",
@@ -430,7 +430,7 @@ public class StyleEditorWindow : Window
 
                 ImGuiHelpers.ScaledDummy(5);
 
-                ImGui.TextWrapped(Loc.Localize("StyleEditorWindowBgBlurTint", "Background Blur Luminosity"));
+                ImGui.TextWrapped(Loc.Localize("StyleEditorWindowBgBlurLuminosity", "Background Blur Luminosity"));
                 var luminosity = workStyleV1.WindowBlurLuminosity;
                 if (ImGui.ColorEdit4(
                         $"###blurLuminosity",
