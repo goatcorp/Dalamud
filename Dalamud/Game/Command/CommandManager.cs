@@ -110,7 +110,7 @@ internal sealed unsafe class CommandManager : IInternalDisposableService, IComma
 
             if (!RaptureShellModule.Instance()->SuppressMacroErrors)
             {
-                var msg = Loc.Localize("CommandHandlerMacroBlocked", $"Command {command} cannot be run in a macro.");
+                var msg = string.Format(Loc.Localize("CommandHandlerMacroBlocked", "Command {0} cannot be run in a macro."), command);
                 Service<ChatGui>.Get().PrintError(msg);
                 Service<ToastGui>.Get().ShowError(msg);
             }
