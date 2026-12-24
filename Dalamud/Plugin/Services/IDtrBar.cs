@@ -20,7 +20,11 @@ public interface IDtrBar : IDalamudService
 
     /// <summary>
     /// Get a DTR bar entry.
-    /// This allows you to add your own text, and users to sort it.
+    ///
+    /// This allows you to add your own text, and users to sort it. Prefer always registering this entry, even
+    /// if you may not show it to users, so that they can sort it in the settings.
+    /// You can use <see cref="IDtrBarEntry.UserHidden"/> to expose a toggle to users that is synced with the visibility
+    /// state in the Dalamud settings.
     /// </summary>
     /// <param name="title">A user-friendly name for sorting.</param>
     /// <param name="text">The text the entry shows.</param>

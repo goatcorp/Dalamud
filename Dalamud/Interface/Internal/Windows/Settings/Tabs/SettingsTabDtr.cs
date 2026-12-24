@@ -17,8 +17,9 @@ namespace Dalamud.Interface.Internal.Windows.Settings.Tabs;
 [SuppressMessage("StyleCop.CSharp.DocumentationRules", "SA1600:Elements should be documented", Justification = "Internals")]
 internal sealed class SettingsTabDtr : SettingsTab
 {
+    private readonly Dictionary<string, bool> unsavedWasShown = [];
+
     private List<string>? dtrOrder;
-    private List<string>? dtrIgnore;
     private int dtrSpacing;
     private bool dtrSwapDirection;
 
@@ -116,6 +117,7 @@ internal sealed class SettingsTabDtr : SettingsTab
                 else
                     ignore.Add(title);
 
+                this.unsavedWasShown.TryAdd(title, isShown);
                 dtrBar.MakeDirty(title);
             }
 
@@ -151,7 +153,11 @@ internal sealed class SettingsTabDtr : SettingsTab
     {
         var configuration = Service<DalamudConfiguration>.Get();
         configuration.DtrOrder = this.dtrOrder;
-        configuration.DtrIgnore = this.dtrIgnore;
+
+        var unchanged = configuration.DtrIgnore!.Where(x => !this.unsavedWasShown.ContainsKey(x));
+        var restored = this.unsavedWasShown.Where(x => !x.Value).Select(x => x.Key);
+        configuration.DtrIgnore = [.. unchanged, .. restored];
+        this.unsavedWasShown.Clear();
 
         base.OnClose();
     }
@@ -164,7 +170,6 @@ internal sealed class SettingsTabDtr : SettingsTab
         this.dtrSwapDirection = configuration.DtrSwapDirection;
 
         this.dtrOrder = configuration.DtrOrder;
-        this.dtrIgnore = configuration.DtrIgnore;
 
         base.Load();
     }
@@ -177,7 +182,7 @@ internal sealed class SettingsTabDtr : SettingsTab
         configuration.DtrSwapDirection = this.dtrSwapDirection;
 
         this.dtrOrder = configuration.DtrOrder;
-        this.dtrIgnore = configuration.DtrIgnore;
+        this.unsavedWasShown.Clear();
 
         base.Save();
     }
