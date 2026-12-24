@@ -2984,7 +2984,9 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         ImGui.PushID($"installed{index}{plugin.Manifest.InternalName}");
 
-        var applicableChangelog = plugin.IsTesting ? remoteManifest?.TestingChangelog : remoteManifest?.Changelog;
+        var remoteVersion = plugin.IsTesting ? remoteManifest?.TestingAssemblyVersion : remoteManifest?.AssemblyVersion;
+        var remoteChangelog = plugin.IsTesting ? remoteManifest?.TestingChangelog : remoteManifest?.Changelog;
+        var applicableChangelog = remoteVersion == plugin.EffectiveVersion ? remoteChangelog : Service<PluginManager>.Get().GetInstalledChangelog(plugin);
         var hasChangelog = !applicableChangelog.IsNullOrWhitespace();
         var didDrawApplicableChangelogInsideCollapsible = false;
 

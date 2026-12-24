@@ -368,6 +368,20 @@ internal class PluginManager : IInternalDisposableService
         return this.CanUseTesting(manifest) && this.HasTestingOptIn(manifest);
     }
 
+    /// <summary>
+    /// Get the changelog of the installed version of a plugin.
+    /// </summary>
+    /// <param name="plugin">The installed plugin.</param>
+    /// <returns>The changelog, or null if there is none.</returns>
+    public string? GetInstalledChangelog(LocalPlugin plugin)
+    {
+        var isStored = this.configuration.InstalledPluginChangelogs.TryGetValue(plugin.EffectiveWorkingPluginId, out var stored);
+        if (isStored && stored.Version == plugin.EffectiveVersion)
+            return stored.Text;
+
+        return plugin.Manifest.Changelog;
+    }
+
     /// <inheritdoc/>
     void IInternalDisposableService.DisposeService()
     {
@@ -1497,7 +1511,10 @@ internal class PluginManager : IInternalDisposableService
                            throw new Exception("Plugin had no valid manifest after copy");
 
             Log.Information("Staged plugin {InternalName} (testing={UseTesting})", tempManifest.Name, useTesting);
-            return await this.LoadPluginAsync(finalDllFile, finalManifest, reason, pluginToReplace: pluginToReplace);
+            var plugin = await this.LoadPluginAsync(finalDllFile, finalManifest, reason, pluginToReplace: pluginToReplace);
+            this.StoreChangelog(plugin, useTesting ? repoManifest.TestingChangelog : repoManifest.Changelog);
+
+            return plugin;
         }
         catch
         {
@@ -1518,6 +1535,26 @@ internal class PluginManager : IInternalDisposableService
         {
             tempOutputDir.Delete(true);
         }
+    }
+
+    /// <summary>
+    /// Remember the changelog of a freshly installed plugin, and forget those of plugins that are no longer installed.
+    /// </summary>
+    /// <param name="plugin">The installed plugin.</param>
+    /// <param name="changelog">The changelog of the installed version.</param>
+    private void StoreChangelog(LocalPlugin plugin, string? changelog)
+    {
+        var changelogs = this.configuration.InstalledPluginChangelogs;
+        var installedIds = this.InstalledPlugins.Select(x => x.EffectiveWorkingPluginId).ToHashSet();
+
+        // GC plugins which we don't have anymore
+        foreach (var id in changelogs.Keys.Where(x => !installedIds.Contains(x)))
+            changelogs.TryRemove(id, out _);
+
+        if (!changelog.IsNullOrWhitespace())
+            changelogs[plugin.EffectiveWorkingPluginId] = new InstalledPluginChangelog(plugin.EffectiveVersion, changelog);
+
+        this.configuration.QueueSave();
     }
 
     /// <summary>
