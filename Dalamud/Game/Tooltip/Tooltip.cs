@@ -124,6 +124,8 @@ internal class Tooltip : IInternalDisposableService
             node.Dispose();
         }
 
+        this.attachedNodes.Clear();
+
         var heightChange = 0;
 
         // If there are no listeners defined, we still need to populate the dictionary key.
