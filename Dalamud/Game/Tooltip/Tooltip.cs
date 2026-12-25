@@ -162,18 +162,16 @@ internal class Tooltip : IInternalDisposableService
                 continue;
             }
 
-            var sourcePluginNameString = listener.SourcePluginName.ToString();
-
             // If ignored don't allow any modifications from this plugin.
-            if (this.dalamudConfiguration.TooltipIgnore.Contains(sourcePluginNameString))
+            if (this.dalamudConfiguration.TooltipIgnore.Contains(listener.SourceInternalName))
             {
                 continue;
             }
 
             // If dalamud configuration has never seen a tooltip from this plugin before, add it.
-            if (this.dalamudConfiguration.TooltipOrder.All(entry => entry != sourcePluginNameString))
+            if (!this.dalamudConfiguration.TooltipOrder.Contains(listener.SourceInternalName))
             {
-                this.dalamudConfiguration.TooltipOrder.Add(sourcePluginNameString);
+                this.dalamudConfiguration.TooltipOrder.Add(listener.SourceInternalName);
             }
 
             // Generate a new tooltip entry for each listener, they will edit it, and may set custom ui elements.
@@ -207,6 +205,7 @@ internal class Tooltip : IInternalDisposableService
                 var tooltipNodeInfo = new PluginTooltipInfo
                 {
                     SourcePluginName = listener.SourcePluginName,
+                    SourceInternalName = listener.SourceInternalName,
                     TooltipNode = builtNode,
                 };
 
@@ -251,11 +250,11 @@ internal class Tooltip : IInternalDisposableService
             this.dalamudConfiguration
                 .TooltipOrder
                 .Select((name, index) => (name, index))
-                .ToDictionary(entry => entry.name, entry => entry.index, StringComparer.OrdinalIgnoreCase);
+                .ToDictionary(entry => entry.name, entry => entry.index);
 
         // Use those indexes to add the tooltip nodes in order.
         var orderedTooltips = itemTooltipEntries
-            .OrderBy(entry => orderingMap.GetValueOrDefault(entry.SourcePluginName.ToString(), int.MaxValue));
+            .OrderBy(entry => orderingMap.GetValueOrDefault(entry.SourceInternalName, int.MaxValue));
 
         foreach (var tooltipEntry in orderedTooltips)
         {
@@ -289,7 +288,12 @@ internal class TooltipPluginScoped : IInternalDisposableService, ITooltip
 
     [ServiceManager.ServiceDependency]
     private readonly Tooltip tooltipService = Service<Tooltip>.Get();
-    private readonly LocalPlugin? localPlugin;
+
+    [ServiceManager.ServiceDependency]
+    private readonly DalamudConfiguration configuration = Service<DalamudConfiguration>.Get();
+
+    private readonly string sourceName;
+    private readonly string sourceInternalName;
     private readonly List<TooltipEventListener> listeners = [];
     private readonly Lock listenerLock = new();
 
@@ -299,7 +303,23 @@ internal class TooltipPluginScoped : IInternalDisposableService, ITooltip
     /// <param name="localPlugin">Plugin instance requesting this service, or null if used by Dalamud itself.</param>
     internal TooltipPluginScoped(LocalPlugin? localPlugin)
     {
-        this.localPlugin = localPlugin;
+        this.sourceName = localPlugin?.Name ?? InternalSourceName;
+        this.sourceInternalName = localPlugin?.InternalName ?? InternalSourceName;
+    }
+
+    /// <inheritdoc/>
+    public bool UserHidden
+    {
+        get => this.configuration.TooltipIgnore.Contains(this.sourceInternalName);
+        set
+        {
+            if (value == this.UserHidden)
+                return;
+
+            var others = this.configuration.TooltipIgnore.Where(name => name != this.sourceInternalName);
+            this.configuration.TooltipIgnore = value ? [.. others, this.sourceInternalName] : [.. others];
+            this.configuration.QueueSave();
+        }
     }
 
     /// <inheritdoc/>
@@ -313,7 +333,8 @@ internal class TooltipPluginScoped : IInternalDisposableService, ITooltip
 
         var newListener = new TooltipEventListener
         {
-            SourcePluginName = this.localPlugin?.Name ?? InternalSourceName,
+            SourcePluginName = this.sourceName,
+            SourceInternalName = this.sourceInternalName,
             ListenerDelegate = tooltipChangedDelegate,
             TooltipType = type,
         };

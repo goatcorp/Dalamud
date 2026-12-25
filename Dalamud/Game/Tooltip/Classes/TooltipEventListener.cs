@@ -15,6 +15,11 @@ internal class TooltipEventListener
     public required ReadOnlySeString SourcePluginName { get; init; }
 
     /// <summary>
+    /// Gets the internal name of the plugin that requested this listener.
+    /// </summary>
+    public required string SourceInternalName { get; init; }
+
+    /// <summary>
     /// Gets the delegate to the event listeners callback.
     /// </summary>
     public required ITooltip.TooltipChanged ListenerDelegate { get; init; }

@@ -17,6 +17,16 @@ public interface ITooltip : IDalamudService
     delegate void TooltipChanged(TooltipType type, TooltipArgs args);
 
     /// <summary>
+    /// Gets or sets a value indicating whether the user has disabled this plugin's tooltips through the Dalamud settings.
+    /// You can use this to expose a toggle to users that is synced with the state in the Dalamud settings.
+    /// </summary>
+    /// <remarks>
+    /// Setting this changes and saves the user's Dalamud settings. Only set it in response to user input, such as a
+    /// toggle in your settings. While this is true, none of your listeners are called.
+    /// </remarks>
+    bool UserHidden { get; set; }
+
+    /// <summary>
     /// Registers a listener for tooltip events.
     /// </summary>
     /// <remarks>

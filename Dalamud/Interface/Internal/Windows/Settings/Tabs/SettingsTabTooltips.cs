@@ -33,14 +33,13 @@ internal class SettingsTabTooltips : SettingsTab
 
         var activeListeners = tooltipService
                               .EventListeners
-                              .Select(listener => listener.SourcePluginName.ToString())
-                              .Distinct()
-                              .ToList();
+                              .DistinctBy(listener => listener.SourceInternalName)
+                              .ToDictionary(listener => listener.SourceInternalName, listener => listener.SourcePluginName.ToString());
 
-        var order = configuration.TooltipOrder.Where(activeListeners.Contains).ToList();
-        var ignore = configuration.TooltipIgnore.Where(activeListeners.Contains).ToList();
-        var orderLeft = configuration.TooltipOrder.Where(entry => !activeListeners.Contains(entry)).ToList();
-        var ignoreLeft = configuration.TooltipIgnore.Where(entry => !activeListeners.Contains(entry)).ToList();
+        var order = configuration.TooltipOrder.Where(activeListeners.ContainsKey).Union(activeListeners.Keys).ToList();
+        var ignore = configuration.TooltipIgnore.Where(activeListeners.ContainsKey).ToList();
+        var orderLeft = configuration.TooltipOrder.Where(entry => !activeListeners.ContainsKey(entry)).ToList();
+        var ignoreLeft = configuration.TooltipIgnore.Where(entry => !activeListeners.ContainsKey(entry)).ToList();
 
         if (order.Count is 0)
         {
@@ -93,7 +92,7 @@ internal class SettingsTabTooltips : SettingsTab
 
             var isShown = ignore.All(disabled => disabled != currentEntryName);
             var nextIsShow = isShown;
-            if (ImGui.Checkbox(currentEntryName, ref nextIsShow) && nextIsShow != isShown)
+            if (ImGui.Checkbox(activeListeners[currentEntryName], ref nextIsShow) && nextIsShow != isShown)
             {
                 if (nextIsShow)
                 {
