@@ -35,8 +35,20 @@ public unsafe class ItemTooltipArgs : TooltipArgs
     /// <summary>
     /// Gets the itemId for this tooltip.
     /// </summary>
+    /// <remarks>
+    /// This is the raw item id, including flags such as HQ/Collectable.
+    /// </remarks>
     public uint ItemId
         => AgentItemDetail.Instance()->ItemId;
+
+    /// <summary>
+    /// Gets the base itemId for this tooltip.
+    /// </summary>
+    /// <remarks>
+    /// This is the masked item id, without flags such as HQ/Collectable.
+    /// </remarks>
+    public uint ItemBaseId
+        => ItemUtil.GetBaseId(this.ItemId).ItemId;
 
     /// <summary>
     /// Gets the item kind for this item, either Item or EventItem typically.
