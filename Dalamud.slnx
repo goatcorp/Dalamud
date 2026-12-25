@@ -24,9 +24,9 @@
     <Project Path="lib/FFXIVClientStructs/InteropGenerator/InteropGenerator.csproj" />
   </Folder>
   <Folder Name="/Dependencies/imgui/">
-    <Project Path="build/external/cimgui.vcxproj" Id="6c11b58c-fb91-34c6-82b2-e2186f252da5" />
-    <Project Path="build/external/cimguizmo.vcxproj" Id="b81fa456-8285-3221-a3a6-1e88fa3b46ee" />
-    <Project Path="build/external/cimplot.vcxproj" Id="c64a55e8-4353-3caa-8989-b5bc8912cb15" />
+    <Project Path="build/external/cimgui.vcxproj" Id="b6c06d4a-083f-328d-86c4-a841581c8339" />
+    <Project Path="build/external/cimguizmo.vcxproj" Id="5401d77a-76a3-38ac-bb64-88c5c0e34697" />
+    <Project Path="build/external/cimplot.vcxproj" Id="b859a5af-130c-3daf-8f8c-5130afc33cf5" />
   </Folder>
   <Folder Name="/Dependencies/Lumina/">
     <Project Path="lib/Lumina.Excel/src/Lumina.Excel.Generator/Lumina.Excel.Generator.csproj" />
@@ -38,7 +38,7 @@
     <File Path="build.cmd" />
     <File Path="generate.cmd" />
     <File Path="tools/find-cmake.cmd" />
-    <Project Path="build/ZERO_CHECK.vcxproj" Id="da052c2f-b067-35ce-8e08-c1b653064162" />
+    <Project Path="build/ZERO_CHECK.vcxproj" Id="e9114d94-d179-3b33-b5ad-e11385ab3cca" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
@@ -62,8 +62,8 @@
       <Platform Project="x64" />
     </Project>
   </Folder>
-  <Project Path="build/Dalamud.Boot/Dalamud.Boot.vcxproj" Id="a26b8b98-74e0-3f5d-935f-86d318f43b15" />
-  <Project Path="build/DalamudCrashHandler/DalamudCrashHandler.vcxproj" Id="e06892af-ba2d-34b9-97e9-8aa563df2c5d" />
+  <Project Path="build/Dalamud.Boot/Dalamud.Boot.vcxproj" Id="f0b9382d-ea3f-3d42-9285-9134cc3da91b" />
+  <Project Path="build/DalamudCrashHandler/DalamudCrashHandler.vcxproj" Id="6255e346-cd04-35d6-bbd8-fd9e5763e520" />
   <Project Path="Dalamud.Common/Dalamud.Common.csproj">
     <Platform Project="x64" />
   </Project>
