@@ -18,6 +18,7 @@ using Dalamud.NativeUi.Enums;
 using Dalamud.Plugin.Internal.Types;
 using Dalamud.Plugin.Services;
 
+using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace Dalamud.Game.Tooltip;
@@ -28,7 +29,16 @@ namespace Dalamud.Game.Tooltip;
 [ServiceManager.EarlyLoadedService]
 internal class Tooltip : IInternalDisposableService
 {
+    private const string ItemDetailAddonName = "ItemDetail";
+
+    // TODO Move to CS
+    private const int HintOffsetField = 0x390;
+    private const short DefaultHintOffset = -14;
+
     private static readonly ModuleLog Log = ModuleLog.Create<Tooltip>();
+
+    [ServiceManager.ServiceDependency]
+    private readonly Framework framework = Service<Framework>.Get();
 
     [ServiceManager.ServiceDependency]
     private readonly AddonLifecycle addonLifecycle = Service<AddonLifecycle>.Get();
@@ -51,8 +61,8 @@ internal class Tooltip : IInternalDisposableService
     [ServiceManager.ServiceConstructor]
     private Tooltip()
     {
-        this.preRequestedUpdateListener = new AddonLifecycleEventListener(AddonEvent.PreRequestedUpdate, "ItemDetail", this.OnItemDetailPreRequestedUpdate);
-        this.postRequestedUpdateListener = new AddonLifecycleEventListener(AddonEvent.PostRequestedUpdate, "ItemDetail", this.OnItemDetailPostRequestedUpdate);
+        this.preRequestedUpdateListener = new AddonLifecycleEventListener(AddonEvent.PreRequestedUpdate, ItemDetailAddonName, this.OnItemDetailPreRequestedUpdate);
+        this.postRequestedUpdateListener = new AddonLifecycleEventListener(AddonEvent.PostRequestedUpdate, ItemDetailAddonName, this.OnItemDetailPostRequestedUpdate);
 
         this.addonLifecycle.RegisterListener(this.preRequestedUpdateListener);
         this.addonLifecycle.RegisterListener(this.postRequestedUpdateListener);
@@ -69,13 +79,7 @@ internal class Tooltip : IInternalDisposableService
         this.addonLifecycle.UnregisterListener(this.preRequestedUpdateListener);
         this.addonLifecycle.UnregisterListener(this.postRequestedUpdateListener);
 
-        _ = Service<Framework>.Get().Run(() =>
-        {
-            foreach (var node in this.attachedNodes)
-            {
-                node.Dispose();
-            }
-        });
+        this.framework.RunOnFrameworkThread(this.RemoveAttachedNodes).Wait();
     }
 
     /// <summary>
@@ -131,6 +135,40 @@ internal class Tooltip : IInternalDisposableService
         var isRebuilding = itemDetailNumberArray->IntArray[3];
 
         return isRebuilding is 0;
+    }
+
+    private static unsafe void ResetHintOffset()
+    {
+        var unitManager = RaptureAtkUnitManager.Instance();
+        if (unitManager is null)
+        {
+            return;
+        }
+
+        var addon = unitManager->GetAddonByName(ItemDetailAddonName);
+        if (addon is null)
+        {
+            return;
+        }
+
+        Marshal.WriteInt16((nint)addon, HintOffsetField, DefaultHintOffset);
+    }
+
+    private void RemoveAttachedNodes()
+    {
+        if (this.attachedNodes.Count is 0)
+        {
+            return;
+        }
+
+        foreach (var node in this.attachedNodes)
+        {
+            node.Dispose();
+        }
+
+        this.attachedNodes.Clear();
+
+        ResetHintOffset();
     }
 
     private unsafe void OnItemDetailPreRequestedUpdate(AddonEvent type, AddonArgs args)
@@ -221,7 +259,7 @@ internal class Tooltip : IInternalDisposableService
         // Offset 0x390 seems to be a value used to calculate a fixed additional offset used for the text NineGrid that shows below the tooltip.
         // We can manipulate this to make the game think the tooltip is bigger than it actually is to resize and fit out custom nodes.
         // Game uses a default value of -14, we add another -4 to squish our nodes together a little.
-        Marshal.WriteInt16(args.Addon.Address, 0x390, (short)(heightChange - 14));
+        Marshal.WriteInt16(args.Addon.Address, HintOffsetField, (short)(heightChange + DefaultHintOffset));
     }
 
     // We have to do this stuff after the game has processed RequestedUpdate, because by now the game has resized
