@@ -8,6 +8,7 @@ using Dalamud.Configuration.Internal;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
 using Dalamud.Game.Tooltip.Classes;
+using Dalamud.Game.Tooltip.Nodes;
 using Dalamud.Game.Tooltip.TooltipArgTypes;
 using Dalamud.IoC;
 using Dalamud.IoC.Internal;
@@ -183,17 +184,18 @@ internal class Tooltip : IInternalDisposableService
                 SourcePluginName = listener.SourcePluginName,
             };
 
+            CustomTooltipNode? builtNode = null;
+
             // Catch exceptions in case someone does a silly and throws an exception in their handler.
             try
             {
                 listener.ListenerDelegate(TooltipType.Item, newTooltipData);
+                builtNode = newTooltipData.BuildTooltipNode();
             }
             catch (Exception e)
             {
                 Log.Error(e, "Exception during ITooltip Listener Invoke.");
             }
-
-            var builtNode = newTooltipData.BuildTooltipNode();
 
             // If it's not null, then this args object want's a custom tooltip node.
             if (builtNode is not null)
