@@ -156,7 +156,7 @@ public unsafe class ItemTooltipArgs : TooltipArgs
     /// <remarks>
     /// Starts at string array index 4, and can hold up to 3 values.
     /// </remarks>
-    public StringArrayHelper StatLabelStrings => new(this.StringArrayData, 7, 3);
+    public StringArrayHelper StatLabelStrings => new(this.StringArrayData, 4, 3);
 
     /// <summary>
     /// Gets the primary stat value strings.
