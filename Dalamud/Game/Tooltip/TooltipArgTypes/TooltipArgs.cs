@@ -1,11 +1,10 @@
 using System.Collections.Generic;
+using System.Numerics;
 
 using Dalamud.Game.Tooltip.Classes;
 using Dalamud.Game.Tooltip.Entries;
 using Dalamud.Game.Tooltip.Nodes;
 using Dalamud.Game.Tooltip.StyleOptions;
-
-using FFXIVClientStructs.FFXIV.Common.Math;
 
 using Lumina.Text.ReadOnly;
 
