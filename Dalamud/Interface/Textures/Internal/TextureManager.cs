@@ -54,6 +54,7 @@ internal sealed partial class TextureManager
     private readonly InterfaceManager interfaceManager = Service<InterfaceManager>.Get();
 
     private readonly CancellationTokenSource disposeCts = new();
+    private readonly Lock assetCreationLock = new();
 
     private DynamicPriorityQueueLoader? dynamicPriorityTextureLoader;
     private SharedTextureManager? sharedTextureManager;
@@ -118,8 +119,12 @@ internal sealed partial class TextureManager
         Interlocked.Exchange(ref this.dynamicPriorityTextureLoader, null)?.Dispose();
         Interlocked.Exchange(ref this.simpleDrawer, null)?.Dispose();
         Interlocked.Exchange(ref this.sharedTextureManager, null)?.Dispose();
-        Interlocked.Exchange(ref this.wicManager, null)?.Dispose();
-        this.ReleaseUnmanagedResources();
+        using (this.assetCreationLock.EnterScope())
+        {
+            Interlocked.Exchange(ref this.wicManager, null)?.Dispose();
+            this.ReleaseUnmanagedResources();
+        }
+
         GC.SuppressFinalize(this);
     }
 
@@ -305,6 +310,18 @@ internal sealed partial class TextureManager
 
         const D3D11_FORMAT_SUPPORT required = D3D11_FORMAT_SUPPORT.D3D11_FORMAT_SUPPORT_TEXTURE2D;
         return (supported & required) == required;
+    }
+
+    /// <summary>Keeps WIC and the device alive for a built-in texture load outside the loader queue.</summary>
+    /// <returns>A scope held only while decoding and uploading the asset.</returns>
+    internal Lock.Scope EnterAssetCreation()
+    {
+        var scope = this.assetCreationLock.EnterScope();
+        if (!this.disposeCts.IsCancellationRequested)
+            return scope;
+
+        scope.Dispose();
+        throw new ObjectDisposedException(nameof(TextureManager));
     }
 
     /// <inheritdoc cref="ITextureProvider.CreateFromRaw"/>

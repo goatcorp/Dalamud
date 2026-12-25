@@ -22,7 +22,7 @@ using Xunit;
 namespace Dalamud.Test.Interface;
 
 [Collection("Native framework render synchronization")]
-public class TexturePresentationDispatchTests
+public partial class TexturePresentationDispatchTests
 {
     private static readonly TimeSpan WorkerTimeout = TimeSpan.FromSeconds(5);
 
