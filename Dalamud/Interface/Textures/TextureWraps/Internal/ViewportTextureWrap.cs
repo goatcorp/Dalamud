@@ -22,6 +22,7 @@ internal sealed class ViewportTextureWrap : IDalamudTextureWrap, IDeferredDispos
     private readonly string? debugName;
     private readonly LocalPlugin? ownerPlugin;
     private readonly CancellationToken cancellationToken;
+    private readonly CancellationTokenRegistration firstUpdateCancellation;
     private readonly TaskCompletionSource<IDalamudTextureWrap> firstUpdateTaskCompletionSource =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -45,6 +46,11 @@ internal sealed class ViewportTextureWrap : IDalamudTextureWrap, IDeferredDispos
         this.debugName = debugName;
         this.ownerPlugin = ownerPlugin;
         this.cancellationToken = cancellationToken;
+
+        // A canceled retry tick may never run. Leave any in-flight copy to release its own resources.
+        this.firstUpdateCancellation = cancellationToken.UnsafeRegister(
+            static (state, token) => ((TaskCompletionSource<IDalamudTextureWrap>)state!).TrySetCanceled(token),
+            this.firstUpdateTaskCompletionSource);
     }
 
     /// <summary>Finalizes an instance of the <see cref="ViewportTextureWrap"/> class.</summary>
@@ -100,14 +106,8 @@ internal sealed class ViewportTextureWrap : IDalamudTextureWrap, IDeferredDispos
     /// <summary>Copies the viewport during a serialized presentation callback.</summary>
     private void Update()
     {
-        if (this.disposed)
+        if (this.disposed || this.cancellationToken.IsCancellationRequested)
             return;
-
-        if (this.cancellationToken.IsCancellationRequested || this.disposed)
-        {
-            this.firstUpdateTaskCompletionSource.TrySetCanceled();
-            return;
-        }
 
         try
         {
@@ -130,11 +130,20 @@ internal sealed class ViewportTextureWrap : IDalamudTextureWrap, IDeferredDispos
                     this.debugName ?? $"{nameof(ViewportTextureWrap)}({this.args})");
             }
 
-            this.firstUpdateTaskCompletionSource.TrySetResult(this);
+            if (this.firstUpdateTaskCompletionSource.TrySetResult(this))
+                this.firstUpdateCancellation.Unregister();
         }
         catch (Exception e)
         {
             this.firstUpdateTaskCompletionSource.TrySetException(e);
+        }
+
+        if (!this.FirstUpdateTask.IsCompletedSuccessfully)
+        {
+            // Cancellation or failure won the first copy, so no caller can dispose this texture.
+            this.Dispose(false);
+            GC.SuppressFinalize(this);
+            return;
         }
 
         if (this.args.AutoUpdate)
@@ -262,6 +271,7 @@ internal sealed class ViewportTextureWrap : IDalamudTextureWrap, IDeferredDispos
     private void Dispose(bool disposing)
     {
         this.disposed = true;
+        this.firstUpdateCancellation.Unregister();
         this.args.AutoUpdate = false;
         if (disposing)
             Service<InterfaceManager>.GetNullable()?.EnqueueDeferredDispose(this);
