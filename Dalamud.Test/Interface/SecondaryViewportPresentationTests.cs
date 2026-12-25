@@ -15,6 +15,7 @@ using Dalamud.Interface.ImGuiBackend;
 using Dalamud.Interface.ImGuiBackend.InputHandler;
 using Dalamud.Interface.ImGuiBackend.Renderers;
 using Dalamud.Interface.Internal;
+using Dalamud.Interface.Textures;
 using Dalamud.IoC.Internal;
 using Dalamud.Utility;
 
@@ -113,6 +114,292 @@ public class SecondaryViewportPresentationTests
             }
         });
     }
+
+    [Fact]
+    public void FailedSecondaryPresentsStillRetireAndPublishMainFrames()
+    {
+        RunOnOwner(() =>
+        {
+            using var fixture = new BackendFixture();
+            fixture.Backend.Step();
+            fixture.Backend.Step();
+            using var presentation = new SynchronousPresent(ImGui.GetPlatformIO().Viewports[1]);
+            presentation.Result = unchecked((int)0x80004005);
+
+            var retired = 0;
+            fixture.Backend.PostCopy += () => retired++;
+            DrawCallback draw = (_, _) => fixture.ClearBoundTarget(Vector4.One);
+            fixture.Backend.BuildUi += () => AddCallback(
+                NativeAddress(ImGui.GetForegroundDrawList(ImGui.GetMainViewport())),
+                Marshal.GetFunctionPointerForDelegate(draw),
+                1);
+
+            for (var i = 1; i <= 3; i++)
+            {
+                fixture.Backend.Step();
+                Assert.Equal(i, retired);
+                Assert.Equal(uint.MaxValue, fixture.RenderPixel(Vector4.Zero));
+            }
+
+            // Back off after consecutive failures, then resume every frame after recovery.
+            Assert.Equal(2, presentation.PresentCalls);
+            presentation.Result = 0;
+            fixture.Backend.Step();
+            fixture.Backend.Step();
+            Assert.Equal(4, presentation.PresentCalls);
+            presentation.Failure?.Throw();
+            GC.KeepAlive(draw);
+        });
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1, 2)]
+    [InlineData(15, 1)]
+    [InlineData(16, 16)]
+    public void SmoothMotionReplaysOneShotCallbackPixelsOnFreshBackBuffers(int viewportCount, int scissorCount)
+    {
+        RunOnOwner(() =>
+        {
+            using var fixture = new BackendFixture();
+            SetField(fixture.Backend, "enableMultithreadProtection", true);
+            using var pipeline = fixture.BindPipelineState(viewportCount, scissorCount);
+            var calls = 0;
+            var thread = 0;
+            DrawCallback draw = (_, _) =>
+            {
+                // Model a plugin that consumes its packet on the first call.
+                if (++calls != 1)
+                    return;
+
+                thread = Environment.CurrentManagedThreadId;
+                // Custom overlays may leave their own clip rectangle bound.
+                pipeline.SetScissorRects(new RECT(0, 0, 160, 100));
+                fixture.ClearBoundTarget(new Vector4(0.5f, 0, 0, 0.5f));
+            };
+
+            void QueuePacket() => AddCallback(
+                NativeAddress(ImGui.GetForegroundDrawList(ImGui.GetMainViewport())),
+                Marshal.GetFunctionPointerForDelegate(draw),
+                1);
+
+            fixture.Backend.BuildUi += QueuePacket;
+            fixture.Backend.Step();
+            Assert.Equal(1, calls);
+            pipeline.AssertRestored();
+
+            // Each presentation starts with a fresh scene. Reusing the previous back buffer would hide a missing draw.
+            Assert.Equal(0x80000080u, fixture.RenderPixel(Vector4.Zero));
+            pipeline.AssertRestored();
+            var workerPixel = Task.Run(() => fixture.RenderPixel(new Vector4(0, 0, 1, 1)));
+            Assert.Equal(0xff7f0080u, workerPixel.GetAwaiter().GetResult());
+            Assert.Equal(1, calls);
+            Assert.Equal(Environment.CurrentManagedThreadId, thread);
+            pipeline.AssertRestored();
+
+            fixture.Backend.BuildUi -= QueuePacket;
+            fixture.Backend.Step();
+            Assert.Equal(0u, fixture.RenderPixel(Vector4.Zero));
+            pipeline.AssertRestored();
+            GC.KeepAlive(draw);
+        });
+    }
+
+    [Fact]
+    public void CallbackResetRestoresTheCaptureTargetForSubsequentGeometry()
+    {
+        RunOnOwner(() =>
+        {
+            using var fixture = new BackendFixture();
+            SetField(fixture.Backend, "enableMultithreadProtection", true);
+            using var pipeline = fixture.BindPipelineState();
+            DrawCallback changeTarget = (_, _) => pipeline.BindOutputs(bindTarget: true, bindUav: false);
+            var image = fixture.Backend.Renderer.CreateTexture2D([0, 0, 255, 255], RawImageSpecification.Rgba32(1, 1), false, false, false);
+            try
+            {
+                fixture.Backend.BuildUi += () =>
+                {
+                    var viewport = ImGui.GetMainViewport();
+                    var list = ImGui.GetForegroundDrawList(viewport);
+                    AddCallback(NativeAddress(list), Marshal.GetFunctionPointerForDelegate(changeTarget), 1);
+                    AddCallback(NativeAddress(list), (nint)ImDrawCallbackEnum.ResetRenderState, 0);
+                    list.AddImage(image.Handle, viewport.Pos, viewport.Pos + new Vector2(16));
+                };
+
+                fixture.Backend.Step();
+                Assert.Equal(0xffff0000u, fixture.RenderPixel(Vector4.Zero));
+                pipeline.AssertRestored();
+            }
+            finally
+            {
+                ((IDeferredDisposable)image).RealDispose();
+                GC.KeepAlive(changeTarget);
+            }
+        });
+    }
+
+    [Fact]
+    public void FailedBlurAllocationDoesNotCacheAnIncompleteTarget()
+    {
+        RunOnOwner(() =>
+        {
+            using var fixture = new BackendFixture();
+            var allocate = typeof(Dx11Renderer).GetMethod("EnsureBlurTextures", PrivateInstance)!
+                .CreateDelegate<Action<int, int, DXGI_FORMAT>>(fixture.Backend.Renderer);
+            allocate(16, 16, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM);
+            // UNKNOWN forces a failed allocation. A cache hit on retry would return a null texture.
+            for (var i = 0; i < 2; i++)
+                Assert.Throws<ArgumentException>(() => allocate(16, 16, DXGI_FORMAT.DXGI_FORMAT_UNKNOWN));
+            allocate(16, 16, DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM);
+            Assert.NotEqual(nint.Zero, ReadComPointer(fixture.Backend.Renderer, "blurCaptureTexture"));
+        });
+    }
+
+    [Fact]
+    public void SmoothMotionRestoresRenderTargetWithoutLeakingCallbackUav()
+    {
+        RunOnOwner(() =>
+        {
+            using var fixture = new BackendFixture();
+            SetField(fixture.Backend, "enableMultithreadProtection", true);
+            using var pipeline = fixture.BindPipelineState();
+            pipeline.BindOutputs(bindTarget: true, bindUav: false);
+            pipeline.AssertRestored(expectUav: false);
+
+            var calls = 0;
+            DrawCallback draw = (_, _) =>
+            {
+                calls++;
+                pipeline.BindOutputs(bindTarget: false, bindUav: true);
+            };
+            fixture.Backend.BuildUi += () => AddCallback(
+                NativeAddress(ImGui.GetForegroundDrawList(ImGui.GetMainViewport())),
+                Marshal.GetFunctionPointerForDelegate(draw),
+                1);
+
+            fixture.Backend.Step();
+            Assert.Equal(1, calls);
+            pipeline.AssertRestored(expectUav: false);
+            fixture.Backend.Render();
+            pipeline.AssertRestored(expectUav: false);
+            GC.KeepAlive(draw);
+        });
+    }
+
+    [Fact]
+    public void SmoothMotionBlursTheCurrentSceneBetweenCallbackLayers()
+    {
+        RunOnOwner(() =>
+        {
+            using var fixture = new BackendFixture();
+            SetField(fixture.Backend, "enableMultithreadProtection", true);
+            using var pipeline = fixture.BindPipelineState();
+            var calls = 0;
+            DrawCallback draw = (_, _) => fixture.ClearBoundTarget(
+                ++calls == 1 ? new Vector4(0.5f, 0, 0, 0.5f) : new Vector4(0, 0.5f, 0, 0.5f));
+
+            var blur = GC.AllocateArray<BlurCallbackData>(1, pinned: true);
+            fixture.Backend.BuildUi += () =>
+            {
+                var list = NativeAddress(ImGui.GetForegroundDrawList(ImGui.GetMainViewport()));
+                AddCallback(list, Marshal.GetFunctionPointerForDelegate(draw), 1);
+                AddCallback(list, (nint)CustomImDrawCallbackEnum.Blur, Marshal.UnsafeAddrOfPinnedArrayElement(blur, 0));
+                AddCallback(list, Marshal.GetFunctionPointerForDelegate(draw), 2);
+            };
+
+            fixture.Backend.Step();
+            Assert.Equal(2, calls);
+            // The blur makes the first layer opaque before the second is applied.
+            Assert.Equal(0xff008040u, fixture.RenderPixel(Vector4.Zero));
+            Assert.Equal(0xff3f8040u, fixture.RenderPixel(new Vector4(0, 0, 1, 1)));
+            Assert.Equal(2, calls);
+            pipeline.AssertRestored();
+            // The secondary viewport overwrites the shared geometry on the next Step. After another
+            // blur the image is live geometry, so both replays need the main projection and vertices.
+            var image = fixture.Backend.Renderer.CreateTexture2D([0, 0, 255, 255], RawImageSpecification.Rgba32(1, 1), false, false, false);
+            try
+            {
+                fixture.Backend.BuildUi += () =>
+                {
+                    var viewport = ImGui.GetMainViewport();
+                    var list = ImGui.GetForegroundDrawList(viewport);
+                    AddCallback(NativeAddress(list), (nint)CustomImDrawCallbackEnum.Blur, Marshal.UnsafeAddrOfPinnedArrayElement(blur, 0));
+                    list.AddImage(image.Handle, viewport.Pos, viewport.Pos + new Vector2(16, 16));
+                };
+
+                fixture.Backend.Step();
+                Assert.Equal(2, ImGui.GetPlatformIO().Viewports.Size);
+                Assert.Equal(0xffff0000u, fixture.RenderPixel(Vector4.Zero));
+                Assert.Equal(0xffff0000u, fixture.RenderPixel(Vector4.Zero));
+                Assert.Equal(4, calls);
+                pipeline.AssertRestored();
+            }
+            finally
+            {
+                ((IDeferredDisposable)image).RealDispose();
+            }
+
+            GC.KeepAlive(blur);
+            GC.KeepAlive(draw);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CallbacksRemainDirectWithoutNvPresentOrIfLayerAllocationFails(bool failAllocation)
+    {
+        RunOnOwner(() =>
+        {
+            using var fixture = new BackendFixture();
+            if (failAllocation)
+            {
+                // A positive subpixel viewport reaches capture but cannot produce a nonzero texture width.
+                SetField(fixture.Backend, "enableMultithreadProtection", true);
+                fixture.Backend.NewInputFrame += SetSubpixelWidth;
+            }
+
+            static void SetSubpixelWidth() => ImGui.GetIO().DisplaySize.X = 0.5f;
+
+            var retired = 0;
+            fixture.Backend.PostCopy += () => retired++;
+            var calls = 0;
+            DrawCallback draw = (_, _) => calls++;
+            fixture.Backend.BuildUi += () => AddCallback(
+                NativeAddress(ImGui.GetForegroundDrawList(ImGui.GetMainViewport())),
+                Marshal.GetFunctionPointerForDelegate(draw),
+                1);
+
+            fixture.Backend.Step();
+            Assert.Equal(1, retired);
+            Assert.Equal(0, calls);
+            fixture.Backend.Render();
+            Assert.Equal(1, calls);
+
+            if (failAllocation)
+            {
+                fixture.Backend.NewInputFrame -= SetSubpixelWidth;
+                using (fixture.Backend.BeginResize())
+                {
+                    fixture.Backend.OnPreResize();
+                    fixture.Backend.OnPostResize(160, 100);
+                }
+
+                fixture.Backend.Step();
+                Assert.Equal(2, calls);
+                fixture.Backend.Render();
+                Assert.Equal(2, calls);
+            }
+
+            GC.KeepAlive(draw);
+        });
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate void DrawCallback(nint list, nint command);
+
+    [DllImport("cimgui", EntryPoint = "ImDrawList_AddCallback", CallingConvention = CallingConvention.Cdecl)]
+    private static extern void AddCallback(nint list, nint callback, nint data);
 
     [Fact]
     public void WorkerCannotBuildFrameOrSubmitSecondaryViewport()
@@ -327,7 +614,72 @@ public class SecondaryViewportPresentationTests
 
         private HideWindowCallback HideWindow { get; }
 
-        public PipelineState BindPipelineState() => new(this.device, this.context);
+        public PipelineState BindPipelineState(int viewportCount = 1, int scissorCount = 1) =>
+            new(this.device, this.context, viewportCount, scissorCount);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate void GetTarget(nint self, uint count, out nint target, nint depth);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate void ClearTarget(nint self, nint target, ref Vector4 color);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int GetBuffer(nint self, uint index, in Guid iid, out nint buffer);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate void CopyResource(nint self, nint destination, nint source);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate int Map(nint self, nint resource, uint index, D3D11_MAP type, uint flags, out D3D11_MAPPED_SUBRESOURCE mapped);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate void Unmap(nint self, nint resource, uint index);
+
+        public void ClearBoundTarget(Vector4 color)
+        {
+            ComMethod<GetTarget>(this.context, 89)(this.context, 1, out var target, 0);
+            ComMethod<ClearTarget>(this.context, 50)(this.context, target, ref color);
+            Marshal.Release(target);
+        }
+
+        public uint RenderPixel(Vector4 background)
+        {
+            var desc = new D3D11_TEXTURE2D_DESC
+            {
+                Width = 160,
+                Height = 100,
+                MipLevels = 1,
+                ArraySize = 1,
+                Format = DXGI_FORMAT.DXGI_FORMAT_R8G8B8A8_UNORM,
+                SampleDesc = new(1, 0),
+                Usage = D3D11_USAGE.D3D11_USAGE_STAGING,
+                CPUAccessFlags = (uint)D3D11_CPU_ACCESS_FLAG.D3D11_CPU_ACCESS_READ,
+            };
+            nint buffer = 0, view = 0, staging = 0;
+            try
+            {
+                Marshal.ThrowExceptionForHR(ComMethod<GetBuffer>(this.swapChain, 9)(this.swapChain, 0, typeof(ID3D11Texture2D).GUID, out buffer));
+                Marshal.ThrowExceptionForHR(ComMethod<PipelineState.CreateViewCallback>(this.device, 9)(this.device, buffer, 0, out view));
+                ComMethod<ClearTarget>(this.context, 50)(this.context, view, ref background);
+                this.Backend.Render();
+
+                Marshal.ThrowExceptionForHR(ComMethod<PipelineState.CreateTextureCallback>(this.device, 5)(this.device, ref desc, 0, out staging));
+                ComMethod<CopyResource>(this.context, 47)(this.context, staging, buffer);
+                Marshal.ThrowExceptionForHR(ComMethod<Map>(this.context, 14)(this.context, staging, 0, D3D11_MAP.D3D11_MAP_READ, 0, out var mapped));
+                var pixel = (uint)Marshal.ReadInt32(Unsafe.As<D3D11_MAPPED_SUBRESOURCE, nint>(ref mapped));
+                ComMethod<Unmap>(this.context, 15)(this.context, staging, 0);
+                return pixel;
+            }
+            finally
+            {
+                if (staging != 0)
+                    Marshal.Release(staging);
+                if (view != 0)
+                    Marshal.Release(view);
+                if (buffer != 0)
+                    Marshal.Release(buffer);
+            }
+        }
 
         public void Dispose()
         {
@@ -373,7 +725,7 @@ public class SecondaryViewportPresentationTests
     }
 
     /// <summary>
-    /// Binds render-target and UAV state to verify that backend rendering restores the caller's pipeline.
+    /// Verifies that backend rendering restores the caller's output merger and rasterizer state.
     /// </summary>
     private sealed class PipelineState : IDisposable
     {
@@ -382,8 +734,10 @@ public class SecondaryViewportPresentationTests
         private readonly nint renderTarget;
         private readonly nint buffer;
         private readonly nint unorderedView;
+        private readonly D3D11_VIEWPORT[] viewports;
+        private readonly RECT[] scissors;
 
-        public PipelineState(nint device, nint context)
+        public PipelineState(nint device, nint context, int viewportCount, int scissorCount)
         {
             this.context = context;
             var textureDesc = new D3D11_TEXTURE2D_DESC
@@ -416,21 +770,28 @@ public class SecondaryViewportPresentationTests
                 Marshal.FreeHGlobal(viewDesc);
             }
 
-            // A nonzero UAV start and trailing null slots exercise both bounds and pointer offsets on restore.
-            var target = this.renderTarget;
-            var unordered = this.unorderedView;
-            ComMethod<SetTargetsCallback>(context, 34)(context, 1, ref target, 0, 3, 1, ref unordered, 0);
+            this.BindOutputs(bindTarget: true, bindUav: true);
+
+            // These two counts are independent. Give each slot distinct values to catch truncation.
+            this.viewports = new D3D11_VIEWPORT[viewportCount];
+            this.scissors = new RECT[scissorCount];
+            for (var i = 0; i < viewportCount; i++)
+                this.viewports[i] = new D3D11_VIEWPORT(i, i, 32, 24);
+            for (var i = 0; i < scissorCount; i++)
+                this.scissors[i] = new RECT(i, i, 16 + i, 12 + i);
+            ComMethod<SetViewports>(context, 44)(context, (uint)viewportCount, this.viewports);
+            this.SetScissorRects(this.scissors);
             this.AssertRestored();
         }
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-        private delegate int CreateTextureCallback(nint self, ref D3D11_TEXTURE2D_DESC desc, nint initial, out nint texture);
+        public delegate int CreateTextureCallback(nint self, ref D3D11_TEXTURE2D_DESC desc, nint initial, out nint texture);
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate int CreateBufferCallback(nint self, ref D3D11_BUFFER_DESC desc, nint initial, out nint buffer);
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-        private delegate int CreateViewCallback(nint self, nint resource, nint desc, out nint view);
+        public delegate int CreateViewCallback(nint self, nint resource, nint desc, out nint view);
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate void SetTargetsCallback(nint self, uint count, ref nint target, nint depth, uint start, uint unorderedCount, ref nint unordered, nint initialCounts);
@@ -438,13 +799,47 @@ public class SecondaryViewportPresentationTests
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate void GetTargetsCallback(nint self, uint count, out nint target, nint depth, uint start, uint unorderedCount, out nint unordered);
 
-        public void AssertRestored()
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate void SetViewports(nint self, uint count, D3D11_VIEWPORT[] viewports);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate void SetScissors(nint self, uint count, RECT[] scissors);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate void GetViewports(nint self, ref uint count, ref D3D11_VIEWPORT first);
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        private delegate void GetScissors(nint self, ref uint count, ref RECT first);
+
+        public void SetScissorRects(params RECT[] rects) =>
+            ComMethod<SetScissors>(this.context, 45)(this.context, (uint)rects.Length, rects);
+
+        public void BindOutputs(bool bindTarget, bool bindUav)
         {
+            // A nonzero UAV start and trailing null slots exercise both bounds and pointer offsets on restore.
+            var target = bindTarget ? this.renderTarget : nint.Zero;
+            var unordered = bindUav ? this.unorderedView : nint.Zero;
+            ComMethod<SetTargetsCallback>(this.context, 34)(this.context, 1, ref target, 0, 3, 1, ref unordered, 0);
+        }
+
+        public void AssertRestored(bool expectUav = true)
+        {
+            const int capacity = D3D11.D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+            Span<D3D11_VIEWPORT> viewports = stackalloc D3D11_VIEWPORT[capacity];
+            Span<RECT> scissors = stackalloc RECT[capacity];
+            uint viewportCount = capacity, scissorCount = capacity;
+            ComMethod<GetViewports>(this.context, 95)(this.context, ref viewportCount, ref viewports[0]);
+            ComMethod<GetScissors>(this.context, 96)(this.context, ref scissorCount, ref scissors[0]);
+            Assert.Equal((uint)this.viewports.Length, viewportCount);
+            Assert.Equal((uint)this.scissors.Length, scissorCount);
+            Assert.Equal(this.viewports.AsSpan(), viewports[..(int)viewportCount]);
+            Assert.Equal(this.scissors.AsSpan(), scissors[..(int)scissorCount]);
+
             ComMethod<GetTargetsCallback>(this.context, 90)(this.context, 1, out var target, 0, 3, 1, out var unordered);
             try
             {
                 Assert.Equal(this.renderTarget, target);
-                Assert.Equal(this.unorderedView, unordered);
+                Assert.Equal(expectUav ? this.unorderedView : nint.Zero, unordered);
             }
             finally
             {
@@ -457,9 +852,7 @@ public class SecondaryViewportPresentationTests
 
         public void Dispose()
         {
-            var emptyTarget = nint.Zero;
-            var emptyUnordered = nint.Zero;
-            ComMethod<SetTargetsCallback>(this.context, 34)(this.context, 1, ref emptyTarget, 0, 3, 1, ref emptyUnordered, 0);
+            this.BindOutputs(bindTarget: false, bindUav: false);
             Marshal.Release(this.unorderedView);
             Marshal.Release(this.buffer);
             Marshal.Release(this.renderTarget);
@@ -520,7 +913,7 @@ public class SecondaryViewportPresentationTests
                     this.Failure = ExceptionDispatchInfo.Capture(exception);
                 }
 
-                return 0;
+                return this.Result;
             };
             Marshal.WriteIntPtr(this.vtable, 8 * nint.Size, Marshal.GetFunctionPointerForDelegate(this.present));
             this.writeSwapChain(this.viewportData, this.swapChain);
@@ -533,6 +926,8 @@ public class SecondaryViewportPresentationTests
         private delegate nint WindowProcedure(nint window, uint message, nuint wparam, nint lparam);
 
         public int PresentCalls { get; private set; }
+
+        public int Result { get; set; }
 
         public int MessageCalls { get; private set; }
 

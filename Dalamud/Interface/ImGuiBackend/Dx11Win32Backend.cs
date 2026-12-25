@@ -291,6 +291,10 @@ internal sealed unsafe class Dx11Win32Backend : IWin32Backend
 
             this.snapshot.CopyFrom(ImGui.GetDrawData().Handle);
 
+            // NvPresent may present a single game frame more than once, including on worker threads.
+            if (this.enableMultithreadProtection)
+                this.imguiRenderer.CaptureCallbacks(new ImDrawDataPtr(this.snapshot.Handle));
+
             // Present may synchronously message the secondary HWND, so draw and present on its owning thread
             // before the kernel Present handoff. Write exclusion keeps live viewport data and resources stable.
             var viewports = ImGui.GetPlatformIO().Viewports;

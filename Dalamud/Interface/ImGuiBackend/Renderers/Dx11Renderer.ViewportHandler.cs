@@ -6,6 +6,8 @@ using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.ImGuiBackend.Helpers;
 using Dalamud.Utility;
 
+using Serilog;
+
 using TerraFX.Interop.DirectX;
 using TerraFX.Interop.Windows;
 
@@ -124,6 +126,8 @@ internal unsafe partial class Dx11Renderer
 
         private int width;
         private int height;
+        private int retryDelay;
+        private int skippedFrames;
 
         public ViewportData(
             Dx11Renderer parent,
@@ -308,7 +312,7 @@ internal unsafe partial class Dx11Renderer
             return new(this.renderTarget.Get());
         }
 
-        public void Draw(ImDrawDataPtr drawData, bool clearRenderTarget)
+        public void Draw(ImDrawDataPtr drawData, bool clearRenderTarget, CallbackPass pass = CallbackPass.Direct)
         {
             if (this.width < 1 || this.height < 1)
                 return;
@@ -318,7 +322,33 @@ internal unsafe partial class Dx11Renderer
                 this.renderTarget,
                 this.renderTargetView,
                 drawData,
-                clearRenderTarget);
+                clearRenderTarget,
+                pass);
+        }
+
+        public void DrawAndPresentSecondary(ImDrawDataPtr drawData)
+        {
+            if (this.skippedFrames > 0)
+            {
+                this.skippedFrames--;
+                return;
+            }
+
+            try
+            {
+                this.Draw(drawData, true);
+                this.PresentIfSwapChainAvailable();
+                this.retryDelay = 0;
+            }
+            catch (Exception ex) when (this.parent.device.Get()->GetDeviceRemovedReason().SUCCEEDED)
+            {
+                // A detached window must not block main snapshot publication or resource retirement.
+                if (this.retryDelay == 0)
+                    Log.Warning(ex, "Failed to draw or present a secondary viewport. Retrying on a later frame.");
+
+                this.retryDelay = Math.Clamp(this.retryDelay * 2, 1, 16);
+                this.skippedFrames = this.retryDelay - 1;
+            }
         }
 
         public void PresentIfSwapChainAvailable()
@@ -339,6 +369,8 @@ internal unsafe partial class Dx11Renderer
         public void ResizeBuffers(int newWidth, int newHeight, bool resizeSwapChain)
         {
             this.ResetBuffers();
+            this.skippedFrames = 0;
+            this.retryDelay = 0;
 
             this.width = newWidth;
             this.height = newHeight;

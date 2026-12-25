@@ -158,14 +158,21 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
     }
 
     /// <inheritdoc/>
-    public void OnPreResize() => this.mainViewport.ResetBuffers();
+    public void OnPreResize()
+    {
+        this.ReleaseCallbackLayers();
+        this.mainViewport.ResetBuffers();
+    }
 
     /// <inheritdoc/>
     public void OnPostResize(int width, int height) => this.mainViewport.ResizeBuffers(width, height, false);
 
     /// <inheritdoc/>
     public void RenderDrawData(ImDrawDataPtr drawData) =>
-        this.mainViewport.Draw(drawData, this.mainViewport.SwapChain == null);
+        this.mainViewport.Draw(
+            drawData,
+            this.mainViewport.SwapChain == null,
+            this.callbackLayerCount == 0 ? CallbackPass.Direct : CallbackPass.Composite);
 
     /// <inheritdoc/>
     public void RenderViewport(nint rendererUserData, ImDrawDataPtr drawData)
@@ -186,8 +193,7 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
             return;
         }
 
-        vp.Draw(drawData, true);
-        vp.PresentIfSwapChainAvailable();
+        vp.DrawAndPresentSecondary(drawData);
     }
 
     /// <summary>
@@ -274,7 +280,8 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
         ID3D11Texture2D* renderTargetTexture,
         ID3D11RenderTargetView* renderTargetView,
         ImDrawDataPtr drawData,
-        bool clearRenderTarget)
+        bool clearRenderTarget,
+        CallbackPass pass)
     {
         // Do nothing when there's nothing to draw
         if (drawData.IsNull || !drawData.Valid)
@@ -284,15 +291,28 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
         if (drawData.DisplaySize.X <= 0 || drawData.DisplaySize.Y <= 0)
             return;
 
-        // Save before target binding so empty draw lists and setup failures also restore the caller's state.
+        // Empty secondary windows still need a clear. An empty main overlay needs no device state.
+        if (!clearRenderTarget && drawData.CmdListsCount == 0)
+            return;
+
+        // Save before target binding so setup failures also restore the caller's state.
         using var oldState = new D3D11DeviceContextStateBackup(this.featureLevel, this.context.Get());
 
         // Set up render target
-        this.context.Get()->OMSetRenderTargets(1, &renderTargetView, null);
+        if (pass != CallbackPass.Capture)
+            this.context.Get()->OMSetRenderTargets(1, &renderTargetView, null);
         if (clearRenderTarget)
         {
             var color = default(Vector4);
             this.context.Get()->ClearRenderTargetView(renderTargetView, (float*)&color);
+        }
+
+        // The common callback frame has no blur. Replay it without uploading any geometry again.
+        if (pass == CallbackPass.Composite && this.wholeFrameLayer)
+        {
+            this.SetupRenderState(drawData);
+            this.CompositeLayer(drawData, this.callbackLayers[0].Source);
+            return;
         }
 
         // Stop if there's nothing to draw
@@ -300,6 +320,34 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
         if (cmdLists.IsEmpty)
             return;
 
+        // The main snapshot stays fixed across presents. A secondary viewport shares these
+        // buffers and projection, so invalidate before any upload, including one that fails.
+        if (pass != CallbackPass.Composite || !this.callbackGeometryUploaded)
+        {
+            this.callbackGeometryUploaded = false;
+            try
+            {
+                this.UploadGeometry(drawData, cmdLists);
+            }
+            catch (OutOfMemoryException) when (pass == CallbackPass.Capture)
+            {
+                // The layer fit but the dynamic buffers did not. No callback has run yet.
+                this.DeferCallbackCapture();
+                return;
+            }
+
+            this.callbackGeometryUploaded = pass != CallbackPass.Direct;
+        }
+        else
+        {
+            this.SetupRenderState(drawData);
+        }
+
+        this.RenderCommands(renderTargetTexture, renderTargetView, drawData, cmdLists, pass);
+    }
+
+    private void UploadGeometry(ImDrawDataPtr drawData, Span<ImDrawListPtr> cmdLists)
+    {
         // Create and grow vertex/index buffers if needed
         if (this.vertexBufferSize < drawData.TotalVtxCount)
             this.vertexBuffer.Dispose();
@@ -334,11 +382,12 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
         // Setup desired DX state
         this.SetupRenderState(drawData);
 
+        var vertexData = default(D3D11_MAPPED_SUBRESOURCE);
+        var indexData = default(D3D11_MAPPED_SUBRESOURCE);
+        var constantBufferData = default(D3D11_MAPPED_SUBRESOURCE);
         try
         {
             // Upload vertex/index data into a single contiguous GPU buffer.
-            var vertexData = default(D3D11_MAPPED_SUBRESOURCE);
-            var indexData = default(D3D11_MAPPED_SUBRESOURCE);
             this.context.Get()->Map(
                 (ID3D11Resource*)this.vertexBuffer.Get(),
                 0,
@@ -369,7 +418,6 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
             // Setup orthographic projection matrix into our constant buffer.
             // Our visible imgui space lies from DisplayPos (LT) to DisplayPos+DisplaySize (RB).
             // DisplayPos is (0,0) for single viewport apps.
-            var constantBufferData = default(D3D11_MAPPED_SUBRESOURCE);
             this.context.Get()->Map(
                 (ID3D11Resource*)this.vertexConstantBuffer.Get(),
                 0,
@@ -386,13 +434,26 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
         }
         finally
         {
-            this.context.Get()->Unmap((ID3D11Resource*)this.vertexBuffer.Get(), 0);
-            this.context.Get()->Unmap((ID3D11Resource*)this.indexBuffer.Get(), 0);
-            this.context.Get()->Unmap((ID3D11Resource*)this.vertexConstantBuffer.Get(), 0);
+            if (vertexData.pData != null)
+                this.context.Get()->Unmap((ID3D11Resource*)this.vertexBuffer.Get(), 0);
+            if (indexData.pData != null)
+                this.context.Get()->Unmap((ID3D11Resource*)this.indexBuffer.Get(), 0);
+            if (constantBufferData.pData != null)
+                this.context.Get()->Unmap((ID3D11Resource*)this.vertexConstantBuffer.Get(), 0);
         }
+    }
 
-        // Render command lists
-        // (Because we merged all buffers into a single one, we maintain our own offset into them)
+    private void RenderCommands(
+        ID3D11Texture2D* renderTargetTexture,
+        ID3D11RenderTargetView* renderTargetView,
+        ImDrawDataPtr drawData,
+        Span<ImDrawListPtr> cmdLists,
+        CallbackPass pass)
+    {
+        // Because we merged all buffers into a single one, we maintain our own offset into them.
+        var range = 0;
+        var layerIndex = 0;
+        var inLayer = false;
         var vertexOffset = 0;
         var indexOffset = 0;
         var clipOff = new Vector4(drawData.DisplayPos, drawData.DisplayPos.X, drawData.DisplayPos.Y);
@@ -401,6 +462,39 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
             var cmds = new ImVectorWrapper<ImDrawCmd>(cmdList.Handle->CmdBuffer.ToUntyped());
             foreach (ref var cmd in cmds.DataSpan)
             {
+                if (pass != CallbackPass.Direct)
+                {
+                    // Capture and replay visit complementary ranges. Blurs always run on the live scene.
+                    if ((nint)cmd.UserCallback == (nint)CustomImDrawCallbackEnum.Blur)
+                    {
+                        range++;
+                        inLayer = false;
+                    }
+                    else if (!inLayer && layerIndex < this.callbackLayerCount &&
+                             this.callbackLayers[layerIndex].Range == range)
+                    {
+                        inLayer = true;
+                        ref var layer = ref this.callbackLayers[layerIndex++];
+                        if (pass == CallbackPass.Capture)
+                        {
+                            renderTargetView = layer.Target.Get();
+                            var transparent = default(Vector4);
+                            this.context.Get()->OMSetRenderTargets(1, &renderTargetView, null);
+                            this.context.Get()->ClearRenderTargetView(renderTargetView, (float*)&transparent);
+                            if (layerIndex > 1)
+                                this.SetupRenderState(drawData);
+                        }
+                        else
+                        {
+                            this.CompositeLayer(drawData, layer.Source);
+                            this.SetupRenderState(drawData);
+                        }
+                    }
+
+                    if (inLayer != (pass == CallbackPass.Capture))
+                        continue;
+                }
+
                 switch ((ImDrawCallbackEnum)(nint)cmd.UserCallback)
                 {
                     case ImDrawCallbackEnum.Empty:
@@ -426,7 +520,8 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
 
                     case ImDrawCallbackEnum.ResetRenderState:
                     {
-                        // Special callback value used by the user to request the renderer to reset render state.
+                        // A custom callback may have replaced the current pass's target.
+                        this.context.Get()->OMSetRenderTargets(1, &renderTargetView, null);
                         this.SetupRenderState(drawData);
                         break;
                     }
@@ -662,6 +757,8 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
         if (this.blurTexWidth == width && this.blurTexHeight == height && this.blurTexFormat == format)
             return;
 
+        // A retry at the same size must recreate any partially allocated set of textures.
+        this.blurTexWidth = -1;
         this.blurCaptureTexture.Reset();
         this.blurCaptureSrv.Reset();
         this.blurHalfTexture.Reset();
@@ -673,10 +770,6 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
         this.blurEighthTexture.Reset();
         this.blurEighthSrv.Reset();
         this.blurEighthRtv.Reset();
-
-        this.blurTexWidth = width;
-        this.blurTexHeight = height;
-        this.blurTexFormat = format;
 
         var halfWidth = Math.Max(1, width / 2);
         var halfHeight = Math.Max(1, height / 2);
@@ -752,6 +845,10 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
         fixed (ID3D11RenderTargetView** pp = &this.blurEighthRtv.GetPinnableReference())
             this.device.Get()->CreateRenderTargetView(
                 (ID3D11Resource*)this.blurEighthTexture.Get(), null, pp).ThrowOnError();
+
+        this.blurTexWidth = width;
+        this.blurTexHeight = height;
+        this.blurTexFormat = format;
     }
 
     /// <summary>
@@ -1226,6 +1323,8 @@ internal unsafe partial class Dx11Renderer : IImGuiRenderer
         this.depthStencilState.Reset();
         this.vertexBuffer.Reset();
         this.indexBuffer.Reset();
+        this.ReleaseCallbackLayers();
+        this.makeStraightShader.Reset();
         this.blurFullscreenVertexShader.Reset();
         this.kawaseDownsamplePixelShader.Reset();
         this.kawaseUpsamplePixelShader.Reset();
