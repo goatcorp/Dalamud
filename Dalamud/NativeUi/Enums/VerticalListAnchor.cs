@@ -5,7 +5,7 @@ namespace Dalamud.NativeUi.Enums;
 /// <summary>
 /// Which side to anchor node within a <see cref="VerticalListNode"/>.
 /// </summary>
-public enum VerticalListAnchor
+internal enum VerticalListAnchor
 {
     /// <summary>
     /// Top.

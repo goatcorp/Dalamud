@@ -5,7 +5,7 @@ namespace Dalamud.NativeUi.Enums;
 /// <summary>
 /// Anchor definitions for <see cref="HorizontalListNode"/>.
 /// </summary>
-public enum HorizontalListAnchor
+internal enum HorizontalListAnchor
 {
     /// <summary>
     /// Anchors contents to the left, this is the default.

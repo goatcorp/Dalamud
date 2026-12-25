@@ -3,7 +3,7 @@
 /// <summary>
 /// Which side a vertical list node should anchor nodes to.
 /// </summary>
-public enum VerticalListAlignment
+internal enum VerticalListAlignment
 {
     /// <summary>
     /// Left.
