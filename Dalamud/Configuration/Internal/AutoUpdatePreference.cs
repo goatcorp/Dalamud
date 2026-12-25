@@ -39,4 +39,10 @@ internal class AutoUpdatePreference
     /// Gets or sets the type of opt-in.
     /// </summary>
     public OptKind Kind { get; set; } = OptKind.AlwaysUpdate;
+
+    /// <summary>
+    /// Clone this object.
+    /// </summary>
+    /// <returns>A shallow copy of this object.</returns>
+    public AutoUpdatePreference Clone() => (AutoUpdatePreference)this.MemberwiseClone();
 }

@@ -163,6 +163,10 @@ internal class DtrBarWidget : IDataWindowWidget, IDisposable
             if (ImGui.Checkbox($"Shown###{entry.Title}s", ref shown))
                 entry.Shown = shown;
 
+            var userHidden = entry.UserHidden;
+            if (ImGui.Checkbox($"User Hidden###{entry.Title}h", ref userHidden))
+                entry.UserHidden = userHidden;
+
             if (ImGui.Button($"Remove###{entry.Title}r"))
             {
                 entry.Remove();

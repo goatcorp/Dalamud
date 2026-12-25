@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -452,6 +453,12 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public List<AutoUpdatePreference> PluginAutoUpdatePreferences { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets the changelogs of installed plugin versions, by WorkingPluginId.
+    /// Used to show the changelog of the current version when an update is available.
+    /// </summary>
+    public ConcurrentDictionary<Guid, InstalledPluginChangelog> InstalledPluginChangelogs { get; set; } = new();
+
+    /// <summary>
     /// Gets or sets a value indicating whether the FFXIV window should be toggled to immersive mode.
     /// </summary>
     public bool WindowIsImmersive { get; set; } = false;
@@ -548,7 +555,7 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets addon config entries, used to determine where a custom native window will open at.
     /// </summary>
     public Dictionary<string, AddonConfig> AddonConfigEntries { get; set; } = [];
-  
+
     /// <summary>
     /// Gets or sets the corner of the title screen that badges are shown from.
     /// </summary>
