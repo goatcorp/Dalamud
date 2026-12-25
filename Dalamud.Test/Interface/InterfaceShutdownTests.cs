@@ -319,6 +319,48 @@ public class InterfaceShutdownTests
     }
 
     [Fact]
+    public async Task RetirementReleasesEachReferenceDuringAndAfterTheFinalDrain()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var fixture = new ShutdownFixture();
+        var framework = (Framework)fixture.GetField("framework")!;
+        using var dispatcher = new FrameworkDispatcher(framework, unloading: true, destroyed: true);
+        fixture.PrepareServiceDisposal(() => { });
+        var draining = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        var resumed = false;
+        fixture.Manager.DeferUntilFrameRetired(() =>
+        {
+            draining.SetResult();
+            resumed = resume.Wait(WorkerTimeout);
+        });
+
+        // Repeated texture lookups can queue the same delegate for distinct references.
+        var releases = 0;
+        Action release = () => Interlocked.Increment(ref releases);
+        fixture.Manager.DeferUntilFrameRetired(release);
+        fixture.Manager.DeferUntilFrameRetired(release);
+        var shutdown = Task.Run(fixture.DisposeServiceAsync, cancellationToken);
+        try
+        {
+            await draining.Task.WaitAsync(WorkerTimeout, cancellationToken);
+            Assert.Equal(0, releases);
+            fixture.Manager.DeferUntilFrameRetired(release);
+            Assert.Equal(1, releases);
+        }
+        finally
+        {
+            resume.Set();
+            await shutdown.WaitAsync(WorkerTimeout, cancellationToken);
+        }
+
+        Assert.True(resumed);
+        Assert.Equal(3, releases);
+        fixture.Manager.DeferUntilFrameRetired(release);
+        Assert.Equal(4, releases);
+    }
+
+    [Fact]
     public async Task InterfaceDisposalAfterFrameworkDestructionDoesNotNeedAnotherTick()
     {
         using var fixture = new ShutdownFixture();
@@ -450,6 +492,8 @@ public class InterfaceShutdownTests
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)]
         private delegate int GetDescCallback(nint swapChain, nint desc);
+
+        public InterfaceManager Manager => this.manager;
 
         public Task ClearHooks() => this.clearHooks();
 

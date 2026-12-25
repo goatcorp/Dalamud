@@ -105,6 +105,7 @@ internal partial class InterfaceManager : IInternalAsyncDisposableService
     private readonly AssertHandler assertHandler = new();
     private readonly GamepadAutoExit gamepadAutoExit = new();
 
+    private bool retirementClosed;
     private Task? hookCleanupTask;
     private IWin32Backend? backend;
     // Recursive presentation locks allow reentry, so construction needs a separate guard.
@@ -361,13 +362,26 @@ internal partial class InterfaceManager : IInternalAsyncDisposableService
     /// May be queued from any thread. During normal frame processing, pending actions are promoted after a
     /// capture and executed after the following capture replaces that snapshot, under snapshot write exclusion.
     /// Resize preserves both batches for live UI construction; shutdown drains them after backend disposal.
+    /// Requests that arrive once the final drain starts run immediately on the requesting thread.
     /// Actions must not re-enter snapshot rendering, capture, or resize while write exclusion is held.
     /// This coordinates CPU-side snapshot use; it does not wait for GPU completion or preserve thread affinity.
     /// </remarks>
     /// <param name="action">
     /// The cleanup action to run during retirement.
     /// </param>
-    public void DeferUntilFrameRetired(Action action) => this.pendingRetireQueue.Enqueue(action);
+    public void DeferUntilFrameRetired(Action action)
+    {
+        lock (this.pendingRetireQueue)
+        {
+            if (!this.retirementClosed)
+            {
+                this.pendingRetireQueue.Enqueue(action);
+                return;
+            }
+        }
+
+        action.InvokeSafely();
+    }
 
     /// <summary>
     /// Queues a texture for disposal through <see cref="DeferUntilFrameRetired"/>.
@@ -737,7 +751,10 @@ internal partial class InterfaceManager : IInternalAsyncDisposableService
         using (this.hookCleanupLock.EnterScope())
             SwapChainHelper.ResetGameDisplaySwapChain();
 
-        // Drain remaining retirement actions after backend disposal, without acquiring snapshot write access.
+        // Once the backend is gone, a release either joins this final batch or can run immediately.
+        lock (this.pendingRetireQueue)
+            this.retirementClosed = true;
+
         foreach (var action in this.frameRetireActions)
             action.InvokeSafely();
         this.frameRetireActions.Clear();
