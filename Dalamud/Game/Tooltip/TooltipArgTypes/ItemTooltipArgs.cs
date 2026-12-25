@@ -73,8 +73,8 @@ public unsafe class ItemTooltipArgs : TooltipArgs
     /// </summary>
     public RowRef ItemReference =>
         this.ItemKind is ItemKind.EventItem
-            ? (RowRef)LuminaUtils.CreateRef<EventItem>(this.ItemId)
-            : (RowRef)LuminaUtils.CreateRef<Item>(this.ItemId);
+            ? (RowRef)LuminaUtils.CreateRef<EventItem>(this.ItemBaseId)
+            : (RowRef)LuminaUtils.CreateRef<Item>(this.ItemBaseId);
 
     /// <summary>
     /// Gets the item data when <see cref="IsItem"/> is true.
