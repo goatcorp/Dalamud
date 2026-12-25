@@ -33,7 +33,6 @@ internal class SettingsTabTooltips : SettingsTab
 
         var activeListeners = tooltipService
                               .EventListeners
-                              .SelectMany(listenerPair => listenerPair.Value)
                               .Select(listener => listener.SourcePluginName.ToString())
                               .Distinct()
                               .ToList();

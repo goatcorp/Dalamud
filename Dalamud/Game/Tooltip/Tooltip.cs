@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -44,6 +45,7 @@ internal class Tooltip : IInternalDisposableService
     /// </summary>
     private readonly Dictionary<TooltipType, List<PluginTooltipInfo>> newTooltipNodes = [];
     private readonly List<NodeBase> attachedNodes = [];
+    private readonly Lock listenerLock = new();
 
     [ServiceManager.ServiceConstructor]
     private Tooltip()
@@ -56,9 +58,9 @@ internal class Tooltip : IInternalDisposableService
     }
 
     /// <summary>
-    /// Gets a dictionary of all active tooltip entries.
+    /// Gets a snapshot of all active tooltip listeners.
     /// </summary>
-    internal Dictionary<TooltipType, List<TooltipEventListener>> EventListeners { get; } = [];
+    internal ImmutableList<TooltipEventListener> EventListeners { get; private set; } = [];
 
     /// <inheritdoc/>
     public void DisposeService()
@@ -73,6 +75,30 @@ internal class Tooltip : IInternalDisposableService
                 node.Dispose();
             }
         });
+    }
+
+    /// <summary>
+    /// Registers a tooltip listener. Can be called from any thread.
+    /// </summary>
+    /// <param name="listener">The listener to register.</param>
+    internal void RegisterListener(TooltipEventListener listener)
+    {
+        using var scope = this.listenerLock.EnterScope();
+
+        this.EventListeners = this.EventListeners.Add(listener);
+    }
+
+    /// <summary>
+    /// Unregisters a tooltip listener. Can be called from any thread and from within a listener.
+    /// </summary>
+    /// <param name="listener">The listener to unregister.</param>
+    internal void UnregisterListener(TooltipEventListener listener)
+    {
+        listener.IsRequestedToClear = true;
+
+        using var scope = this.listenerLock.EnterScope();
+
+        this.EventListeners = this.EventListeners.Remove(listener);
     }
 
     /// <summary>
@@ -128,12 +154,14 @@ internal class Tooltip : IInternalDisposableService
 
         var heightChange = 0;
 
-        // If there are no listeners defined, we still need to populate the dictionary key.
-        this.EventListeners.TryAdd(TooltipType.Item, []);
-
         // For each listener, build that listeners args object, call
-        foreach (var listener in this.EventListeners[TooltipType.Item])
+        foreach (var listener in this.EventListeners)
         {
+            if (listener.TooltipType is not TooltipType.Item || listener.IsRequestedToClear)
+            {
+                continue;
+            }
+
             var sourcePluginNameString = listener.SourcePluginName.ToString();
 
             // If ignored don't allow any modifications from this plugin.
@@ -254,35 +282,29 @@ internal class Tooltip : IInternalDisposableService
 #pragma warning restore SA1015
 internal class TooltipPluginScoped : IInternalDisposableService, ITooltip
 {
+    /// <summary>
+    /// Source name shown for listeners registered by Dalamud itself.
+    /// </summary>
+    internal const string InternalSourceName = "Dalamud";
+
     [ServiceManager.ServiceDependency]
     private readonly Tooltip tooltipService = Service<Tooltip>.Get();
-    private readonly LocalPlugin localPlugin;
+    private readonly LocalPlugin? localPlugin;
     private readonly List<TooltipEventListener> listeners = [];
     private readonly Lock listenerLock = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TooltipPluginScoped"/> class.
     /// </summary>
-    /// <param name="localPlugin">Plugin instance requesting this service.</param>
-    internal TooltipPluginScoped(LocalPlugin localPlugin)
+    /// <param name="localPlugin">Plugin instance requesting this service, or null if used by Dalamud itself.</param>
+    internal TooltipPluginScoped(LocalPlugin? localPlugin)
     {
         this.localPlugin = localPlugin;
     }
 
     /// <inheritdoc/>
     public void DisposeService()
-    {
-        foreach (var typeGroup in this.listeners.GroupBy(listener => listener.TooltipType))
-        {
-            if (this.tooltipService.EventListeners.TryGetValue(typeGroup.Key, out var registeredListeners))
-            {
-                foreach (var listener in typeGroup)
-                {
-                    registeredListeners.Remove(listener);
-                }
-            }
-        }
-    }
+        => this.RemoveListeners(_ => true);
 
     /// <inheritdoc/>
     public void RegisterListener(TooltipType type, ITooltip.TooltipChanged tooltipChangedDelegate)
@@ -291,90 +313,26 @@ internal class TooltipPluginScoped : IInternalDisposableService, ITooltip
 
         var newListener = new TooltipEventListener
         {
-            SourcePluginName = this.localPlugin.Name,
+            SourcePluginName = this.localPlugin?.Name ?? InternalSourceName,
             ListenerDelegate = tooltipChangedDelegate,
             TooltipType = type,
         };
 
         this.listeners.Add(newListener);
-        this.tooltipService.EventListeners.TryAdd(type, []);
-        this.tooltipService.EventListeners[type].Add(newListener);
+        this.tooltipService.RegisterListener(newListener);
     }
 
     /// <inheritdoc/>
     public void UnregisterListener(TooltipType type, ITooltip.TooltipChanged tooltipChangedDelegate)
-    {
-        using var scope = this.listenerLock.EnterScope();
-
-        var toRemove =
-            this.listeners
-                .Where(listener => listener.ListenerDelegate == tooltipChangedDelegate && listener.TooltipType == type)
-                .ToList();
-
-        foreach (var listener in toRemove)
-        {
-            this.listeners.Remove(listener);
-        }
-
-        if (this.tooltipService.EventListeners.TryGetValue(type, out var registeredListeners))
-        {
-            foreach (var listener in toRemove)
-            {
-                registeredListeners.Remove(listener);
-            }
-        }
-    }
+        => this.RemoveListeners(listener => listener.TooltipType == type && listener.ListenerDelegate == tooltipChangedDelegate);
 
     /// <inheritdoc/>
     public void UnregisterListener(TooltipType type)
-    {
-        using var scope = this.listenerLock.EnterScope();
-
-        var toRemove =
-            this.listeners
-                .Where(listener => listener.TooltipType == type)
-                .ToList();
-
-        foreach (var listener in toRemove)
-        {
-            this.listeners.Remove(listener);
-        }
-
-        if (this.tooltipService.EventListeners.TryGetValue(type, out var registeredListeners))
-        {
-            foreach (var listener in toRemove)
-            {
-                registeredListeners.Remove(listener);
-            }
-        }
-    }
+        => this.RemoveListeners(listener => listener.TooltipType == type);
 
     /// <inheritdoc/>
     public void UnregisterListener(ITooltip.TooltipChanged tooltipChangedDelegate)
-    {
-        using var scope = this.listenerLock.EnterScope();
-
-        var toRemove =
-            this.listeners
-                .Where(listener => listener.ListenerDelegate == tooltipChangedDelegate)
-                .ToList();
-
-        foreach (var listener in toRemove)
-        {
-            this.listeners.Remove(listener);
-        }
-
-        foreach (var typeGroup in toRemove.GroupBy(listener => listener.TooltipType))
-        {
-            if (this.tooltipService.EventListeners.TryGetValue(typeGroup.Key, out var registeredListeners))
-            {
-                foreach (var listener in typeGroup)
-                {
-                    registeredListeners.Remove(listener);
-                }
-            }
-        }
-    }
+        => this.RemoveListeners(listener => listener.ListenerDelegate == tooltipChangedDelegate);
 
     /// <inheritdoc/>
     public void UnregisterListener(params ITooltip.TooltipChanged[] delegates)
@@ -382,6 +340,17 @@ internal class TooltipPluginScoped : IInternalDisposableService, ITooltip
         foreach (var listener in delegates)
         {
             this.UnregisterListener(listener);
+        }
+    }
+
+    private void RemoveListeners(Predicate<TooltipEventListener> match)
+    {
+        using var scope = this.listenerLock.EnterScope();
+
+        foreach (var listener in this.listeners.FindAll(match))
+        {
+            this.tooltipService.UnregisterListener(listener);
+            this.listeners.Remove(listener);
         }
     }
 }

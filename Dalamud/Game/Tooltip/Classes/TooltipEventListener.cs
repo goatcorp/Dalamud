@@ -23,4 +23,9 @@ internal class TooltipEventListener
     /// Gets the tooltip type for this listener.
     /// </summary>
     public required TooltipType TooltipType { get; init; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this listener was unregistered and must no longer be invoked.
+    /// </summary>
+    public bool IsRequestedToClear { get; set; }
 }
