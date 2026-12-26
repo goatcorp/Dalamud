@@ -47,6 +47,7 @@ internal class DalamudSelfTests : IServiceType
             new HandledExceptionSelfTestStep(),
             new DutyStateSelfTestStep(),
             new GameConfigSelfTestStep(),
+            new AudioVolumeSelfTestStep(),
             new MarketBoardSelfTestStep(),
             new SheetRedirectResolverSelfTestStep(),
             new NounProcessorSelfTestStep(),

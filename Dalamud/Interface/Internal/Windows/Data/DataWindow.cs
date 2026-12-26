@@ -31,6 +31,7 @@ internal class DataWindow : Window, IDisposable
         new AddressSpaceWidget(),
         new AetherytesWidget(),
         new AtkArrayDataBrowserWidget(),
+        new AudioWidget(),
         new BuddyListWidget(),
         new CommandWidget(),
         new ConditionWidget(),
