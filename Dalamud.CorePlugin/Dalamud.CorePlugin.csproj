@@ -49,4 +49,9 @@
             <CopyToOutputDirectory>Always</CopyToOutputDirectory>
         </None>
     </ItemGroup>
+
+    <ItemGroup>
+        <EmbeddedResource Include="thank_you_for_the_plugins.mp3" />
+        <EmbeddedResource Include="weird_birds.wav" />
+    </ItemGroup>
 </Project>

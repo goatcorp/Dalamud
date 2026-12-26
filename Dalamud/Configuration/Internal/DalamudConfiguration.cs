@@ -457,6 +457,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Used to show the changelog of the current version when an update is available.
     /// </summary>
     public ConcurrentDictionary<Guid, InstalledPluginChangelog> InstalledPluginChangelogs { get; set; } = new();
+    
+    /// <summary>
+    /// Gets or sets a list of plugins with their own audio settings.
+    /// </summary>
+    public List<PluginAudioPreference> PluginAudioPreferences { get; set; } = [];
 
     /// <summary>
     /// Gets or sets a value indicating whether the FFXIV window should be toggled to immersive mode.

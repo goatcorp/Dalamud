@@ -75,4 +75,9 @@ public enum SettingsOpenKind
     /// Open to the "Game Tooltips" page.
     /// </summary>
     Tooltips,
+
+    /// <summary>
+    /// Open to the "Audio" page.
+    /// </summary>
+    Audio,
 }

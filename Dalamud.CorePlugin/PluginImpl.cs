@@ -10,6 +10,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Dalamud.Utility;
 using Serilog;
+#pragma warning disable Dalamud001
 
 namespace Dalamud.CorePlugin
 {
@@ -64,7 +65,8 @@ namespace Dalamud.CorePlugin
         /// </summary>
         /// <param name="pluginInterface">Dalamud plugin interface.</param>
         /// <param name="log">Logging service.</param>
-        public PluginImpl(IDalamudPluginInterface pluginInterface, IPluginLog log)
+        /// <param name="audio">Audio service.</param>
+        public PluginImpl(IDalamudPluginInterface pluginInterface, IPluginLog log, IAudioProvider audio)
         {
             this.Interface = pluginInterface;
             this.pluginLog = log;
@@ -73,7 +75,7 @@ namespace Dalamud.CorePlugin
             {
                 // this.InitLoc();
 
-                this.window = new PluginWindow();
+                this.window = new PluginWindow(audio);
                 this.windowSystem.AddWindow(this.window);
 
                 this.Interface.UiBuilder.Draw += this.OnDraw;
