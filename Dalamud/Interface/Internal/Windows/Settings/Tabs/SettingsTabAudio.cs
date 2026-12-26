@@ -11,6 +11,7 @@ using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Components;
 using Dalamud.Interface.Internal.DesignSystem;
+using Dalamud.Interface.Internal.Windows.PluginInstaller;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin.Internal;
@@ -136,7 +137,7 @@ internal sealed class SettingsTabAudio : SettingsTab
         if (plugin == null)
             return Loc.Localize("DalamudSettingsAudioUnknownPlugin", "Unknown plugin");
 
-        return plugin.IsDev ? $"{plugin.Name} (dev plugin)" : plugin.Name;
+        return plugin.IsDev ? plugin.Name + PluginInstallerWindow.Locs.PluginTitleMod_DevPlugin : plugin.Name;
     }
 
     private static bool DrawSlider(ref float percent, float level)
