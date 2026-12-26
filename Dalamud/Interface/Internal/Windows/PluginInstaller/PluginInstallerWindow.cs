@@ -613,54 +613,54 @@ internal class PluginInstallerWindow : Window, IDisposable
             switch (this.loadingIndicatorKind)
             {
                 case LoadingIndicatorKind.Unknown:
-                    ImGuiHelpers.CenteredText("Doing something, not sure what!");
+                    ImGuiHelpers.CenteredText(Locs.LoadingIndicator_Unknown);
                     break;
                 case LoadingIndicatorKind.EnablingSingle:
-                    ImGuiHelpers.CenteredText("Enabling plugin...");
+                    ImGuiHelpers.CenteredText(Locs.LoadingIndicator_EnablingSingle);
                     break;
                 case LoadingIndicatorKind.DisablingSingle:
-                    ImGuiHelpers.CenteredText("Disabling plugin...");
+                    ImGuiHelpers.CenteredText(Locs.LoadingIndicator_DisablingSingle);
                     break;
                 case LoadingIndicatorKind.UpdatingSingle:
-                    ImGuiHelpers.CenteredText("Updating plugin...");
+                    ImGuiHelpers.CenteredText(Locs.LoadingIndicator_UpdatingSingle);
                     break;
                 case LoadingIndicatorKind.UpdatingAll:
-                    ImGuiHelpers.CenteredText("Updating plugins...");
+                    ImGuiHelpers.CenteredText(Locs.LoadingIndicator_UpdatingAll);
                     break;
                 case LoadingIndicatorKind.Installing:
-                    ImGuiHelpers.CenteredText("Installing plugin...");
+                    ImGuiHelpers.CenteredText(Locs.LoadingIndicator_Installing);
                     break;
                 case LoadingIndicatorKind.Manager:
                     if (pluginManager.PluginsReady && !pluginManager.ReposReady)
                     {
-                        ImGuiHelpers.CenteredText("Loading repositories...");
+                        ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingRepositoriesTitle);
                         ImGuiHelpers.ScaledDummy(10);
 
                         DrawProgressBar(pluginManager.Repos, x => x.State != PluginRepositoryState.Success &&
                                                                   x.State != PluginRepositoryState.Fail &&
                                                                   x.IsEnabled,
                                         x => x.IsEnabled,
-                                        x => ImGuiHelpers.CenteredText($"Loading {x.PluginMasterUrl}"));
+                                        x => ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingUrl.Format(x.PluginMasterUrl)));
                     }
                     else if (!pluginManager.PluginsReady && pluginManager.ReposReady)
                     {
-                        ImGuiHelpers.CenteredText("Loading installed plugins...");
+                        ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingPluginsTitle);
                         ImGuiHelpers.ScaledDummy(10);
 
                         DrawProgressBar(pluginManager.InstalledPlugins, x => x.State == PluginState.Loading,
                                         x => x.State is PluginState.Loaded or
                                                  PluginState.LoadError or
                                                  PluginState.Loading,
-                                        x => ImGuiHelpers.CenteredText($"Loading {x.Name}"));
+                                        x => ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingPlugin.Format(x.Name)));
                     }
                     else
                     {
-                        ImGuiHelpers.CenteredText("Loading repositories and plugins...");
+                        ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingBothTitle);
                     }
 
                     break;
                 case LoadingIndicatorKind.ProfilesLoading:
-                    ImGuiHelpers.CenteredText("Collections are being applied...");
+                    ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ProfilesLoading);
                     break;
                 default:
                     throw new ArgumentOutOfRangeException();
@@ -670,13 +670,13 @@ internal class PluginInstallerWindow : Window, IDisposable
             {
                 ImGuiHelpers.ScaledDummy(10);
                 ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.AttentionForeground);
-                ImGuiHelpers.CenteredText("One of your plugins may be blocking the installer.");
-                ImGuiHelpers.CenteredText("You can try restarting in safe mode, and deleting the plugin.");
+                ImGuiHelpers.CenteredText(Locs.LoadingIndicator_StillLoadingLine1);
+                ImGuiHelpers.CenteredText(Locs.LoadingIndicator_StillLoadingLine2);
                 ImGui.PopStyleColor();
 
                 ImGuiHelpers.BeginHorizontalButtonGroup()
                             .Add(
-                                "Restart in Safe Mode",
+                                Locs.LoadingIndicator_ActionRestartInSafeMode,
                                 () =>
                                 {
                                     var config = Service<DalamudConfiguration>.Get();
@@ -4418,6 +4418,40 @@ internal class PluginInstallerWindow : Window, IDisposable
         public static string SortBy_ProfileOrNot => Loc.Localize("InstallerProfileOrNot", "In a collection");
 
         public static string SortBy_Label => Loc.Localize("InstallerSortBy", "Sort By");
+
+        #endregion
+
+        #region Loading Indicator
+
+        public static string LoadingIndicator_Unknown => Loc.Localize("InstallerLoadingIndicatorUnknown", "Doing something, not sure what!");
+
+        public static string LoadingIndicator_EnablingSingle => Loc.Localize("InstallerLoadingIndicatorEnablingSingle", "Enabling plugin...");
+
+        public static string LoadingIndicator_DisablingSingle => Loc.Localize("InstallerLoadingIndicatorDisablingSingle", "Disabling plugin...");
+
+        public static string LoadingIndicator_UpdatingSingle => Loc.Localize("InstallerLoadingIndicatorUpdatingSingle", "Updating plugin...");
+
+        public static string LoadingIndicator_UpdatingAll => Loc.Localize("InstallerLoadingIndicatorUpdatingAll", "Updating plugins...");
+
+        public static string LoadingIndicator_Installing => Loc.Localize("InstallerLoadingIndicatorInstalling", "Installing plugin...");
+
+        public static string LoadingIndicator_ManagerLoadingRepositoriesTitle => Loc.Localize("InstallerLoadingIndicatorManagerLoadingRepositoriesTitle", "Loading repositories...");
+
+        public static string LoadingIndicator_ManagerLoadingUrl => Loc.Localize("InstallerLoadingIndicatorManagerLoadingUrl", "Loading {0}");
+
+        public static string LoadingIndicator_ManagerLoadingPluginsTitle => Loc.Localize("InstallerLoadingIndicatorManagerLoadingPluginsTitle", "Loading installed plugins...");
+
+        public static string LoadingIndicator_ManagerLoadingPlugin => Loc.Localize("InstallerLoadingIndicatorManagerLoadingPlugin", "Loading {0}");
+
+        public static string LoadingIndicator_ManagerLoadingBothTitle => Loc.Localize("InstallerLoadingIndicatorManagerLoadingBothTitle", "Loading repositories and plugins...");
+
+        public static string LoadingIndicator_ProfilesLoading => Loc.Localize("InstallerLoadingIndicatorProfilesLoading", "Collections are being applied...");
+
+        public static string LoadingIndicator_StillLoadingLine1 => Loc.Localize("InstallerLoadingIndicatorStillLoadingLine1", "One of your plugins may be blocking the installer.");
+
+        public static string LoadingIndicator_StillLoadingLine2 => Loc.Localize("InstallerLoadingIndicatorStillLoadingLine2", "You can try restarting in safe mode, and deleting the plugin.");
+
+        public static string LoadingIndicator_ActionRestartInSafeMode => Loc.Localize("InstallerLoadingIndicatorActionRestartInSafeMode", "Restart in Safe Mode");
 
         #endregion
 
