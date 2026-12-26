@@ -60,9 +60,9 @@ internal sealed class SettingsTabAudio : SettingsTab
                                                 "Here, you can change the volume of plugins or mute them. " +
                                                 "This applies on top of the game's sound settings, set up in the System Configuration window."));
         ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, Loc.Localize("DalamudSettingsAudioDisclaimer",
-                                                "Plugins appear here once they play audio through Dalamud. You can also add them yourself."));
+                                                "Plugins appear here once they play sound using Dalamud. You can also add them yourself."));
         ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, Loc.Localize("DalamudSettingsAudioDisclaimer2",
-                                                                       "Some plugins may play audio through other means, which may not be reflected here."));
+                                                                       "Some plugins may play sound via other means, which may not be reflected here."));
 
         ImGuiHelpers.ScaledDummy(5);
 
@@ -100,7 +100,7 @@ internal sealed class SettingsTabAudio : SettingsTab
         ImGuiHelpers.ScaledDummy(20);
 
         using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudGrey))
-            ImGuiHelpers.CenteredText(Loc.Localize("DalamudSettingsAudioEmpty", "No plugin has played audio through Dalamud yet."));
+            ImGuiHelpers.CenteredText(Loc.Localize("DalamudSettingsAudioEmpty", "No plugin has played sound through Dalamud yet."));
 
         ImGuiHelpers.ScaledDummy(2);
     }
