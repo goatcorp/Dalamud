@@ -124,7 +124,7 @@ public partial class FileDialog
             FilePath = path,
             FileModifiedDate = FormatModifiedDate(file.LastWriteTime),
             FileSize = file.Length,
-            FormattedFileSize = BytesToString(file.Length),
+            FormattedFileSize = Util.FormatBytes(file.Length),
             Type = FileStructType.File,
             Ext = file.Extension.Trim('.'),
         };
