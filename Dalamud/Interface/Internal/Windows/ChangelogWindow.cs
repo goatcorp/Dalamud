@@ -632,7 +632,7 @@ internal sealed class ChangelogWindow : Window, IDisposable
 
         public static string ExplainerIntroLine1 => Loc.Localize("ChangelogWindowExplainerIntroLine1", "This changelog is a quick overview of the most important changes in this version.");
 
-        public static string ExplainerIntroLine2 => Loc.Localize("ChangelogWindowExplainerIntroLine1", "Please click next to see a quick guide to updating your plugins.");
+        public static string ExplainerIntroLine2 => Loc.Localize("ChangelogWindowExplainerIntroLine2", "Please click next to see a quick guide to updating your plugins.");
 
         public static string ExplainerApiBumpLine1 => Loc.Localize("ChangelogWindowExplainerApiBumpLine1", "Take care! Due to changes in this patch, all of your plugins need to be updated and were disabled automatically.");
 
