@@ -1,3 +1,5 @@
+using CheapLoc;
+
 using Dalamud.Configuration.Internal;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
@@ -105,20 +107,35 @@ internal sealed unsafe class TitleScreenVersionInfo : IInternalDisposableService
 
         using var rssb = new RentedSeStringBuilder();
 
-        rssb.Builder
-            .Append(new ReadOnlySeStringSpan(addon->AtkValues[1].String.Value))
+        rssb.Append(new ReadOnlySeStringSpan(addon->AtkValues[1].String.Value))
             .Append("\n\n")
             .PushEdgeColorType(701)
             .PushColorType(539)
             .Append(SeIconChar.BoxedLetterD.ToIconChar())
             .PopColorType()
             .PopEdgeColorType()
-            .Append($" Dalamud: {Versioning.GetScmVersion()}")
-            .Append($" - {count} {(count != 1 ? "plugins" : "plugin")} loaded");
+            .Append(' ')
+            .Append(Locs.VersionInfo(count));
 
         if (pm?.SafeMode is true)
-            rssb.Builder.PushColorType(17).Append(" [SAFE MODE]").PopColorType();
+        {
+            rssb.PushColorType(17)
+                .Append(' ')
+                .Append(Locs.SafeModeTag)
+                .PopColorType();
+        }
 
-        textNode->SetText(rssb.Builder.GetViewAsSpan());
+        textNode->SetText(rssb.GetViewAsSpan());
+    }
+
+    private static class Locs
+    {
+        public static string SafeModeTag => Loc.Localize("TitleScreenVersionInfoSafeModeTag", "[SAFE MODE]");
+
+        public static string VersionInfo(int pluginCount) => pluginCount switch
+        {
+            1 => Loc.Localize("TitleScreenVersionInfoOne", "Dalamud: {0} - {1} plugin loaded").Format(Versioning.GetScmVersion(), pluginCount),
+            _ => Loc.Localize("TitleScreenVersionInfoOther", "Dalamud: {0} - {1} plugins loaded").Format(Versioning.GetScmVersion(), pluginCount),
+        };
     }
 }
