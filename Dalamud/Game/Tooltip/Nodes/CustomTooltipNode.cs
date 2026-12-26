@@ -1,5 +1,11 @@
+using System.Numerics;
+
 using Dalamud.Game.Tooltip.Entries;
+using Dalamud.Game.Tooltip.Enums;
+using Dalamud.Game.Tooltip.StyleOptions;
+using Dalamud.NativeUi.BaseTypes.Node;
 using Dalamud.NativeUi.Classes;
+using Dalamud.NativeUi.Enums;
 using Dalamud.NativeUi.Nodes;
 using Dalamud.NativeUi.Nodes.Layout;
 
@@ -8,7 +14,6 @@ using FFXIVClientStructs.FFXIV.Component.GUI;
 using Lumina.Text.ReadOnly;
 
 using ClientStructs = FFXIVClientStructs.FFXIV.Component.GUI;
-using Vector2 = System.Numerics.Vector2;
 
 namespace Dalamud.Game.Tooltip.Nodes;
 
@@ -17,6 +22,8 @@ namespace Dalamud.Game.Tooltip.Nodes;
 /// </summary>
 internal class CustomTooltipNode : ResNode
 {
+    private const float TooltipInnerMaxWidth = 342.0f;
+
     private readonly WindowBackgroundTextureNode backgroundTextureNode;
     private readonly TextNode pluginSourceNode;
     private readonly VerticalListNode contentsNode;
@@ -36,7 +43,8 @@ internal class CustomTooltipNode : ResNode
 
         this.contentsNode = new VerticalListNode
         {
-            Width = 342.0f,
+            Alignment = VerticalListAlignment.None,
+            Width = TooltipInnerMaxWidth,
             Position = new Vector2(16.0f, 9.0f),
             FitContents = true,
             ClipListContents = true,
@@ -45,7 +53,7 @@ internal class CustomTooltipNode : ResNode
 
         this.pluginSourceNode = new TextNode
         {
-            Size = new Vector2(342.0f, 20.0f),
+            Size = new Vector2(TooltipInnerMaxWidth, 20.0f),
             Position = new Vector2(16.0f, 9.0f),
             AlignmentType = ClientStructs.AlignmentType.Right,
             FontSize = 10,
@@ -100,6 +108,8 @@ internal class CustomTooltipNode : ResNode
                     TexturePath = path,
                 };
 
+                UpdateImageAlignment(imageOptions, newImageNode, size);
+
                 this.contentsNode.AddNode(newImageNode);
                 break;
 
@@ -114,9 +124,26 @@ internal class CustomTooltipNode : ResNode
 
                 this.contentsNode.AddNode(newIconNode);
                 break;
+
+            case TextureTooltipEntry { Texture: var texture, Options: { } textureOptions, Size: var size }:
+                var newTextureNode = new ImGuiImageNode
+                {
+                    Size = size,
+                    FitTexture = true,
+                    Color = textureOptions.Color,
+                };
+
+                // It is assumed by this point that this Texture in TextureTooltipEntry has already been copied
+                // via CreateWrapSharingLowLevelResource(), from whatever texture kind it was previously.
+                newTextureNode.LoadTexture(texture);
+
+                UpdateImageAlignment(textureOptions, newTextureNode, size);
+
+                this.contentsNode.AddNode(newTextureNode);
+                break;
         }
 
-        this.Size = new Vector2(376.0f, this.contentsNode.Height + 18.0f);
+        this.Size = new Vector2(TooltipInnerMaxWidth + 34.0f, this.contentsNode.Height + 18.0f);
     }
 
     /// <inheritdoc/>
@@ -124,5 +151,24 @@ internal class CustomTooltipNode : ResNode
     {
         base.OnSizeChanged();
         this.backgroundTextureNode.Size = this.Size;
+    }
+
+    private static void UpdateImageAlignment(ImageOptions imageOptions, NodeBase newNode, Vector2 size)
+    {
+        switch (imageOptions.Alignment)
+        {
+            case ImageAlignment.Right:
+                newNode.Position = new Vector2(TooltipInnerMaxWidth - size.X, 0.0f);
+                break;
+
+            case ImageAlignment.Centered:
+                newNode.Position = new Vector2((TooltipInnerMaxWidth / 2.0f) - (size.X / 2.0f), 0.0f);
+                break;
+
+            case ImageAlignment.Left:
+            default:
+                // Leave as default where position is left as 0.0f.
+                break;
+        }
     }
 }

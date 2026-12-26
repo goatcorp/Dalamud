@@ -5,6 +5,7 @@ using Dalamud.Game.Tooltip.Classes;
 using Dalamud.Game.Tooltip.Entries;
 using Dalamud.Game.Tooltip.Nodes;
 using Dalamud.Game.Tooltip.StyleOptions;
+using Dalamud.Interface.Textures.TextureWraps;
 
 using Lumina.Text.ReadOnly;
 
@@ -74,6 +75,26 @@ public abstract class TooltipArgs
         });
 
     /// <summary>
+    /// Adds a texture to the tooltip.
+    /// </summary>
+    /// <param name="texture">
+    /// An already loaded texture to show as part of the tooltip.
+    /// This texture will be copied internally.
+    /// </param>
+    /// <remarks>
+    /// When providing texture size, maximum width is 342px. The loaded texture will be fitted to the texture node.
+    /// </remarks>
+    /// <param name="textureSize">Sets the texture size used to display.</param>
+    /// <param name="options">Texture styling options to use.</param>
+    public void AddTexture(IDalamudTextureWrap texture, Vector2 textureSize, ImageOptions? options = null)
+        => this.TooltipEntries.Add(new TextureTooltipEntry
+        {
+            Texture = texture.CreateWrapSharingLowLevelResource(),
+            Options = options ?? new ImageOptions(),
+            Size = textureSize,
+        });
+
+    /// <summary>
     /// Adds an image to the tooltip.
     /// </summary>
     /// <param name="iconId">IconId to show.</param>
@@ -83,8 +104,7 @@ public abstract class TooltipArgs
     /// <param name="imageSize">Sets the image size used to display.</param>
     /// <param name="options">Image styling options to use.</param>
     public void AddIconImage(uint iconId, Vector2 imageSize, ImageOptions? options = null)
-        => this.TooltipEntries.Add(
-        new IconTooltipEntry
+        => this.TooltipEntries.Add(new IconTooltipEntry
         {
             IconId = iconId,
             Options = options ?? new ImageOptions(),

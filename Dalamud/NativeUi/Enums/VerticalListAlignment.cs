@@ -14,4 +14,10 @@ internal enum VerticalListAlignment
     /// Right.
     /// </summary>
     Right,
+
+    /// <summary>
+    /// Disables list alignment,
+    /// allowing sub nodes to position themselves horizontally.
+    /// </summary>
+    None,
 }
