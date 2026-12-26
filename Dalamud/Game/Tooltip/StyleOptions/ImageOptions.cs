@@ -6,7 +6,7 @@ using FFXIVClientStructs.FFXIV.Common.Math;
 namespace Dalamud.Game.Tooltip.StyleOptions;
 
 /// <summary>
-/// Object representing various properties of a <see cref="ImageNode"/> for use with <see cref="TooltipArgs.AddImage"/>.
+/// Object representing various properties of a <see cref="ImageNode"/> for use with <see cref="TooltipArgs"/>.
 /// </summary>
 public class ImageOptions
 {
@@ -17,4 +17,9 @@ public class ImageOptions
     /// Expects values between 0.0f and 1.0f.
     /// </remarks>
     public Vector4 Color { get; set; } = Vector4.One;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this node should be centered horizontally in the tooltip.
+    /// </summary>
+    public bool Centered { get; set; } = false;
 }

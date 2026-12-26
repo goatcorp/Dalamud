@@ -4,6 +4,7 @@ using Dalamud.Game.Tooltip.Classes;
 using Dalamud.Game.Tooltip.Entries;
 using Dalamud.Game.Tooltip.Nodes;
 using Dalamud.Game.Tooltip.StyleOptions;
+using Dalamud.Interface.Textures.TextureWraps;
 
 using FFXIVClientStructs.FFXIV.Common.Math;
 
@@ -84,8 +85,7 @@ public abstract class TooltipArgs
     /// <param name="imageSize">Sets the image size used to display.</param>
     /// <param name="options">Image styling options to use.</param>
     public void AddIconImage(uint iconId, Vector2 imageSize, ImageOptions? options = null)
-        => this.TooltipEntries.Add(
-        new IconTooltipEntry
+        => this.TooltipEntries.Add(new IconTooltipEntry
         {
             IconId = iconId,
             Options = options ?? new ImageOptions(),

@@ -1,5 +1,6 @@
 using Dalamud.Game.Tooltip.Entries;
 using Dalamud.NativeUi.Classes;
+using Dalamud.NativeUi.Enums;
 using Dalamud.NativeUi.Nodes;
 using Dalamud.NativeUi.Nodes.Layout;
 
@@ -17,6 +18,8 @@ namespace Dalamud.Game.Tooltip.Nodes;
 /// </summary>
 internal class CustomTooltipNode : ResNode
 {
+    private const float TooltipInnerMaxWidth = 342.0f;
+
     private readonly WindowBackgroundTextureNode backgroundTextureNode;
     private readonly TextNode pluginSourceNode;
     private readonly VerticalListNode contentsNode;
@@ -36,7 +39,8 @@ internal class CustomTooltipNode : ResNode
 
         this.contentsNode = new VerticalListNode
         {
-            Width = 342.0f,
+            Alignment = VerticalListAlignment.None,
+            Width = TooltipInnerMaxWidth,
             Position = new Vector2(16.0f, 9.0f),
             FitContents = true,
             ClipListContents = true,
@@ -45,7 +49,7 @@ internal class CustomTooltipNode : ResNode
 
         this.pluginSourceNode = new TextNode
         {
-            Size = new Vector2(342.0f, 20.0f),
+            Size = new Vector2(TooltipInnerMaxWidth, 20.0f),
             Position = new Vector2(16.0f, 9.0f),
             AlignmentType = ClientStructs.AlignmentType.Right,
             FontSize = 10,
@@ -100,6 +104,11 @@ internal class CustomTooltipNode : ResNode
                     TexturePath = path,
                 };
 
+                if (imageOptions.Centered)
+                {
+                    newImageNode.Position = new Vector2((TooltipInnerMaxWidth / 2.0f) - (size.X / 2.0f), 0.0f);
+                }
+
                 this.contentsNode.AddNode(newImageNode);
                 break;
 
@@ -116,7 +125,7 @@ internal class CustomTooltipNode : ResNode
                 break;
         }
 
-        this.Size = new Vector2(376.0f, this.contentsNode.Height + 18.0f);
+        this.Size = new Vector2(TooltipInnerMaxWidth + 34.0f, this.contentsNode.Height + 18.0f);
     }
 
     /// <inheritdoc/>
