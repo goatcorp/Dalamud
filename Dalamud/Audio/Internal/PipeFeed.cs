@@ -30,6 +30,7 @@ internal sealed class PipeFeed : IAudioFeed
 
     private long framesSubmitted;
     private bool isSourceFinished;
+    private volatile float[] currentSamples = [];
 
     private PipeFeed(RawAudioSpecification specs)
     {
@@ -100,6 +101,8 @@ internal sealed class PipeFeed : IAudioFeed
             minimumFrames = 1;
         }
 
+        this.currentSamples = voice.CurrentSamples;
+
         return this.isSourceFinished && voice.GetState().BuffersQueued == 0 ? FeedStatus.Finished : FeedStatus.Active;
     }
 
@@ -110,6 +113,9 @@ internal sealed class PipeFeed : IAudioFeed
 
     /// <inheritdoc/>
     public long GetPosition(long framesPlayed) => framesPlayed;
+
+    /// <inheritdoc/>
+    public ReadOnlySpan<float> GetSamples(long position) => this.currentSamples;
 
     /// <inheritdoc/>
     public void Dispose()

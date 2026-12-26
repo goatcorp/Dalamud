@@ -21,6 +21,15 @@ namespace Dalamud.Interface.Internal.Windows.Settings.Tabs;
 [SuppressMessage("StyleCop.CSharp.DocumentationRules", "SA1600:Elements should be documented", Justification = "Internals")]
 internal sealed class SettingsTabAudio : SettingsTab
 {
+    private const float LevelDecayPerSecond = 1.5f;
+    private const float LevelOpacity = 0.5f;
+
+    private const int LevelChannel = 0;
+    private const int SliderChannel = 1;
+    private const int ChannelCount = 2;
+
+    private readonly Dictionary<Guid, float> levels = [];
+
     private string pickerSearch = string.Empty;
     private List<PluginAudioPreference> preferences = [];
 
@@ -32,6 +41,7 @@ internal sealed class SettingsTabAudio : SettingsTab
 
     public override void OnOpen()
     {
+        this.levels.Clear();
         this.Preview();
 
         base.OnOpen();
@@ -129,6 +139,51 @@ internal sealed class SettingsTabAudio : SettingsTab
         return plugin.IsDev ? $"{plugin.Name} (dev plugin)" : plugin.Name;
     }
 
+    private static bool DrawSlider(ref float percent, float level)
+    {
+        var drawList = ImGui.GetWindowDrawList();
+        drawList.ChannelsSplit(ChannelCount);
+        drawList.ChannelsSetCurrent(SliderChannel);
+
+        ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
+
+        bool isChanged;
+        using (ImRaii.PushColor(ImGuiCol.FrameBg, Vector4.Zero)
+                     .Push(ImGuiCol.FrameBgHovered, Vector4.Zero)
+                     .Push(ImGuiCol.FrameBgActive, Vector4.Zero))
+            isChanged = ImGui.SliderFloat("###volume", ref percent, 0, 100, "%.0f%%", ImGuiSliderFlags.AlwaysClamp);
+
+        drawList.ChannelsSetCurrent(LevelChannel);
+        DrawLevel(drawList, level);
+        drawList.ChannelsMerge();
+
+        return isChanged;
+    }
+
+    private static ImGuiCol GetFrameColor()
+    {
+        if (ImGui.IsItemActive())
+            return ImGuiCol.FrameBgActive;
+
+        return ImGui.IsItemHovered() ? ImGuiCol.FrameBgHovered : ImGuiCol.FrameBg;
+    }
+
+    private static void DrawLevel(ImDrawListPtr drawList, float level)
+    {
+        var rounding = ImGui.GetStyle().FrameRounding;
+        var start = ImGui.GetItemRectMin();
+        var end = ImGui.GetItemRectMax();
+
+        drawList.AddRectFilled(start, end, ImGui.GetColorU32(GetFrameColor()), rounding);
+
+        if (level <= 0)
+            return;
+
+        var levelColor = ImGuiColors.HealerGreen with { W = LevelOpacity };
+        end.X = start.X + ((end.X - start.X) * level);
+        drawList.AddRectFilled(start, end, ImGui.GetColorU32(levelColor), rounding);
+    }
+
     private List<Row> GetRows()
     {
         var saved = this.preferences.Select(x => new Row(x, FindPlugin(x.WorkingPluginId)));
@@ -203,13 +258,19 @@ internal sealed class SettingsTabAudio : SettingsTab
         using var disabled = ImRaii.Disabled(preference.IsMuted);
 
         var percent = preference.Volume * 100;
-        ImGui.SetNextItemWidth(200 * ImGuiHelpers.GlobalScale);
-
-        if (!ImGui.SliderFloat("###volume", ref percent, 0, 100, "%.0f%%", ImGuiSliderFlags.AlwaysClamp))
+        if (!DrawSlider(ref percent, this.UpdateLevel(preference.WorkingPluginId)))
             return;
 
         preference.Volume = percent / 100;
         this.Apply(preference);
+    }
+
+    private float UpdateLevel(Guid pluginId)
+    {
+        var current = Math.Min(Service<AudioManager>.Get().GetPluginLevel(pluginId), 1);
+        var decayed = Math.Max(this.levels.GetValueOrDefault(pluginId) - (LevelDecayPerSecond * ImGui.GetIO().DeltaTime), 0);
+
+        return this.levels[pluginId] = current > decayed ? current : decayed;
     }
 
     private void DrawAddButton()

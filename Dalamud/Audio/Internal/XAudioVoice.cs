@@ -30,6 +30,11 @@ internal sealed unsafe class XAudioVoice : IDisposable
     }
 
     /// <summary>
+    /// Gets the samples that were playing when the state was last read, might be empty if nothing was playing.
+    /// </summary>
+    public float[] CurrentSamples => this.queuedSamples.TryPeek(out var samples) ? samples : [];
+
+    /// <summary>
     /// Gets the current state.
     /// </summary>
     /// <returns>The state.</returns>

@@ -21,6 +21,7 @@ internal sealed class AudioInstance : IAudioInstance
 
     private long position;
     private float volume;
+    private float appliedVolume;
     private volatile bool isPaused;
     private volatile bool isExitingLoop;
     private volatile bool isEnded;
@@ -142,6 +143,26 @@ internal sealed class AudioInstance : IAudioInstance
     }
 
     /// <summary>
+    /// Gets the current peak level.
+    /// </summary>
+    /// <returns>The level after applying all volumes from 0 to 1.</returns>
+    public float GetLevel()
+    {
+        if (this.isPaused || this.isEnded)
+            return 0;
+
+        var peak = 0f;
+        foreach (var sample in this.feed.GetSamples(Interlocked.Read(ref this.position)))
+        {
+            var amplitude = Math.Abs(sample);
+            if (amplitude > peak)
+                peak = amplitude;
+        }
+
+        return peak * Volatile.Read(ref this.appliedVolume);
+    }
+
+    /// <summary>
     /// Advances playback.
     /// </summary>
     /// <param name="engine">The engine to play on.</param>
@@ -177,7 +198,10 @@ internal sealed class AudioInstance : IAudioInstance
             return InstanceStatus.Ended;
         }
 
-        this.voice.SetVolume(outputVolume * this.Volume * fadeLevel);
+        var newVolume = outputVolume * this.Volume * fadeLevel;
+        this.voice.SetVolume(newVolume);
+        Volatile.Write(ref this.appliedVolume, newVolume);
+
         this.ApplyPause(this.voice);
 
         return this.CheckProgress(state, delta);

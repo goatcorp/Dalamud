@@ -5,6 +5,8 @@ namespace Dalamud.Audio.Internal;
 /// </summary>
 internal sealed class MemoryFeed : IAudioFeed
 {
+    private static readonly TimeSpan WindowDuration = TimeSpan.FromMilliseconds(50);
+
     private readonly AudioBuffer buffer;
 
     private LoopRegion? loop;
@@ -56,6 +58,16 @@ internal sealed class MemoryFeed : IAudioFeed
 
     /// <inheritdoc/>
     public long GetPosition(long framesPlayed) => this.loop?.GetPosition(framesPlayed) ?? framesPlayed;
+
+    /// <inheritdoc/>
+    public ReadOnlySpan<float> GetSamples(long position)
+    {
+        var windowFrames = (int)(WindowDuration.TotalSeconds * this.SampleRate);
+        var start = (int)Math.Clamp(position, 0, this.buffer.FrameCount);
+        var count = Math.Min(windowFrames, this.buffer.FrameCount - start);
+
+        return this.buffer.Samples.AsSpan(start * this.Channels, count * this.Channels);
+    }
 
     /// <inheritdoc/>
     public void Dispose()

@@ -34,4 +34,11 @@ internal interface IAudioFeed : IDisposable
     /// <param name="framesPlayed">The total number of frames played.</param>
     /// <returns>The position in frames.</returns>
     long GetPosition(long framesPlayed);
+
+    /// <summary>
+    /// Gets the samples around a playback position.
+    /// </summary>
+    /// <param name="position">The position in frames.</param>
+    /// <returns>The samples.</returns>
+    ReadOnlySpan<float> GetSamples(long position);
 }

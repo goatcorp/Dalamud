@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Linq;
 
 using Dalamud.Configuration.Internal;
 using Dalamud.Game;
@@ -61,6 +62,18 @@ internal sealed class AudioManager : IInternalDisposableService
     /// </summary>
     /// <returns>The working plugin IDs of the plugins.</returns>
     public ICollection<Guid> GetActivePlugins() => this.activePlugins.Keys;
+
+    /// <summary>
+    /// Gets the current peak level of a plugin.
+    /// </summary>
+    /// <param name="workingPluginId">The working plugin ID of the plugin.</param>
+    /// <returns>The level of the loudest instance playing in the plugin from 0 to 1.</returns>
+    public float GetPluginLevel(Guid workingPluginId) =>
+        this.GetInstances()
+            .Where(x => x.Origin.WorkingPluginId == workingPluginId)
+            .Select(x => x.GetLevel())
+            .DefaultIfEmpty()
+            .Max();
 
     /// <summary>
     /// Starts playback.
