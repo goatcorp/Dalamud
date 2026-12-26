@@ -156,12 +156,12 @@ internal sealed class SettingsTabExperimental : SettingsTab
             {
                 FriendlyEnumNameGetter = x => x switch
                 {
-                    ReShadeHandlingMode.Default => "Default",
+                    ReShadeHandlingMode.Default => Loc.Localize("ReShadeHandlingModeDefault", "Default"),
                     ReShadeHandlingMode.UnwrapReShade => "Unwrap",
                     ReShadeHandlingMode.ReShadeAddonPresent => "ReShade Addon (present)",
                     ReShadeHandlingMode.ReShadeAddonReShadeOverlay => "ReShade Addon (reshade_overlay)",
                     ReShadeHandlingMode.HookReShadeDxgiSwapChainOnPresent => "Hook ReShade::DXGISwapChain::OnPresent",
-                    ReShadeHandlingMode.None => "Do not handle",
+                    ReShadeHandlingMode.None => Loc.Localize("ReShadeHandlingModeNone", "Do not handle"),
                     _ => "<invalid>",
                 },
             },
@@ -203,7 +203,7 @@ internal sealed class SettingsTabExperimental : SettingsTab
 
         ImGui.TextColoredWrapped(
             ImGuiColors.DalamudGrey,
-            "Total memory used by Dalamud & Plugins: " + Util.FormatBytes(GC.GetTotalMemory(false)));
+            Loc.Localize("DalamudSettingsExperimentalTotalMemoryUsed", "Total memory used by Dalamud & Plugins:  {0}").Format(Util.FormatBytes(GC.GetTotalMemory(false))));
         ImGuiHelpers.ScaledDummy(15);
     }
 }
