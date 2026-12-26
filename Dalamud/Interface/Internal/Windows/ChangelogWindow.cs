@@ -25,7 +25,7 @@ using Dalamud.Plugin.Services;
 using Dalamud.Storage.Assets;
 using Dalamud.Utility;
 
-using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 
 namespace Dalamud.Interface.Internal.Windows;
 
@@ -575,13 +575,10 @@ internal sealed class ChangelogWindow : Window, IDisposable
         if (this.openedThroughEligibility)
             return;
 
-        var isEligible = !this.gameGui.GetAddonByName("_TitleMenu"u8, 1).IsNull;
-
-        var charaSelect = this.gameGui.GetAddonByName("CharaSelect"u8, 1);
-        var charaMake = this.gameGui.GetAddonByName("CharaMake"u8, 1);
-        var titleDcWorldMap = this.gameGui.GetAddonByName("TitleDCWorldMap"u8, 1);
-        if (!charaMake.IsNull || !charaSelect.IsNull || !titleDcWorldMap.IsNull)
-            isEligible = false;
+        var isEligible = !this.gameGui.GetAddonByName("_TitleMenu"u8, 1).IsNull
+            && this.gameGui.GetAddonByName("CharaSelect"u8, 1).IsNull
+            && this.gameGui.GetAddonByName("CharaMake"u8, 1).IsNull
+            && this.gameGui.GetAddonByName("TitleDCWorldMap"u8, 1).IsNull;
 
         if (this.isEligibleSince == null && isEligible)
         {
@@ -601,15 +598,7 @@ internal sealed class ChangelogWindow : Window, IDisposable
 
     private unsafe void ResetMovieTimer()
     {
-        var uiModule = UIModule.Instance();
-        if (uiModule == null)
-            return;
-
-        var agentModule = uiModule->GetAgentModule();
-        if (agentModule == null)
-            return;
-
-        var agentLobby = agentModule->GetAgentLobby();
+        var agentLobby = AgentLobby.Instance();
         if (agentLobby == null)
             return;
 
