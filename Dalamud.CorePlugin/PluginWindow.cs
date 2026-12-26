@@ -28,6 +28,7 @@ namespace Dalamud.CorePlugin
 
         private Task<IAudioClip>? bgmClip;
         private Task<IAudioClip>? sfxClip;
+        private bool isBgmLooping;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="PluginWindow"/> class.
@@ -59,8 +60,20 @@ namespace Dalamud.CorePlugin
             if (ImGui.Button("Play BGM (system mixer)"))
             {
                 this.bgmClip ??= this.audio.CreateFromStreamAsync(OpenResource(BgmResource));
-                _ = this.PlayAsync(this.bgmClip, MixerType.System);
+                _ = this.PlayAsync(this.bgmClip, MixerType.System, this.isBgmLooping ? new AudioLoop()
+                {
+                    StartFrame = 2338669,
+                    EndFrame = 4060422,
+                }
+                : null);
             }
+
+            ImGui.SameLine();
+            ImGui.Checkbox("Loop", ref this.isBgmLooping);
+
+            ImGui.SameLine();
+            if (ImGui.Button("Transition out"))
+                this.ExitLoops();
 
             if (ImGui.Button("Play SFX one shot (sfx mixer)"))
             {
@@ -76,12 +89,12 @@ namespace Dalamud.CorePlugin
             typeof(PluginWindow).Assembly.GetManifestResourceStream(typeof(PluginWindow), name)
             ?? throw new Exception();
 
-        private async Task PlayAsync(Task<IAudioClip> clipTask, MixerType mixer)
+        private async Task PlayAsync(Task<IAudioClip> clipTask, MixerType mixer, AudioLoop? loop = null)
         {
             try
             {
                 var clip = await clipTask;
-                var instance = clip.Play(new() { Mixer = mixer });
+                var instance = clip.Play(new() { Mixer = mixer, Loop = loop });
 
                 lock (this.sync)
                 {
@@ -92,6 +105,15 @@ namespace Dalamud.CorePlugin
             catch (Exception ex)
             {
                 Log.Error(ex, "Could not play audio");
+            }
+        }
+
+        private void ExitLoops()
+        {
+            lock (this.sync)
+            {
+                foreach (var instance in this.instances)
+                    instance.ExitLoop();
             }
         }
 
