@@ -3,6 +3,8 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 
+using CheapLoc;
+
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Internal;
 using Dalamud.Interface.Utility;
@@ -213,7 +215,7 @@ public partial class FileDialog
 
         if (ImGui.IsItemHovered())
         {
-            ImGui.SetTooltip("Reset to current directory"u8);
+            ImGui.SetTooltip(Locs.HintResetPath);
         }
 
         ImGui.SameLine();
@@ -223,7 +225,7 @@ public partial class FileDialog
         if (!this.createDirectoryMode)
         {
             ImGui.SameLine();
-            ImGui.Text("Search :"u8);
+            ImGui.Text(Locs.LabelSearch);
             ImGui.SameLine();
             ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X);
             if (ImGui.InputText("##InputImGuiFileDialogSearchField"u8, ref this.searchBuffer, 255))
@@ -248,13 +250,13 @@ public partial class FileDialog
 
         if (ImGui.IsItemHovered())
         {
-            ImGui.SetTooltip("Create Directory"u8);
+            ImGui.SetTooltip(Locs.HintCreateDirectory);
         }
 
         if (this.createDirectoryMode)
         {
             ImGui.SameLine();
-            ImGui.Text("New Directory Name"u8);
+            ImGui.SetTooltip(Locs.LabelNewDirectoryName);
 
             ImGui.SameLine();
             ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - Scaled(100));
@@ -262,7 +264,7 @@ public partial class FileDialog
 
             ImGui.SameLine();
 
-            if (ImGui.Button("Ok"u8))
+            if (ImGui.Button(Locs.ActionOK))
             {
                 if (this.CreateDir(this.createDirectoryBuffer))
                 {
@@ -274,7 +276,7 @@ public partial class FileDialog
 
             ImGui.SameLine();
 
-            if (ImGui.Button("Cancel"u8))
+            if (ImGui.Button(Locs.ActionCancel))
             {
                 this.createDirectoryMode = false;
             }
@@ -356,10 +358,10 @@ public partial class FileDialog
             var hideSize = this.flags.HasFlag(ImGuiFileDialogFlags.HideColumnSize);
             var hideDate = this.flags.HasFlag(ImGuiFileDialogFlags.HideColumnDate);
 
-            ImGui.TableSetupColumn(" File Name"u8, ImGuiTableColumnFlags.WidthStretch, -1, 0);
-            ImGui.TableSetupColumn("Type"u8, ImGuiTableColumnFlags.WidthFixed | (hideType ? ImGuiTableColumnFlags.DefaultHide : ImGuiTableColumnFlags.None), -1, 1);
-            ImGui.TableSetupColumn("Size"u8, ImGuiTableColumnFlags.WidthFixed | (hideSize ? ImGuiTableColumnFlags.DefaultHide : ImGuiTableColumnFlags.None), -1, 2);
-            ImGui.TableSetupColumn("Date"u8, ImGuiTableColumnFlags.WidthFixed | (hideDate ? ImGuiTableColumnFlags.DefaultHide : ImGuiTableColumnFlags.None), -1, 3);
+            ImGui.TableSetupColumn(" " + Locs.ColumnFileName, ImGuiTableColumnFlags.WidthStretch, -1, 0);
+            ImGui.TableSetupColumn(Locs.ColumnType, ImGuiTableColumnFlags.WidthFixed | (hideType ? ImGuiTableColumnFlags.DefaultHide : ImGuiTableColumnFlags.None), -1, 1);
+            ImGui.TableSetupColumn(Locs.ColumnSize, ImGuiTableColumnFlags.WidthFixed | (hideSize ? ImGuiTableColumnFlags.DefaultHide : ImGuiTableColumnFlags.None), -1, 2);
+            ImGui.TableSetupColumn(Locs.ColumnDate, ImGuiTableColumnFlags.WidthFixed | (hideDate ? ImGuiTableColumnFlags.DefaultHide : ImGuiTableColumnFlags.None), -1, 3);
 
             ImGui.TableNextRow(ImGuiTableRowFlags.Headers);
             for (var column = 0; column < 4; column++)
@@ -650,7 +652,7 @@ public partial class FileDialog
         }
         else
         {
-            this.fileNameBuffer = $"{this.selectedFileNames.Count} files Selected";
+            this.fileNameBuffer = Locs.FilesSelectedCount(this.selectedFileNames.Count);
         }
 
         this.SelectionChanged(this, this.GetFilePathName());
@@ -669,7 +671,7 @@ public partial class FileDialog
         }
         else
         {
-            this.fileNameBuffer = $"{this.selectedFileNames.Count} files Selected";
+            this.fileNameBuffer = Locs.FilesSelectedCount(this.selectedFileNames.Count);
         }
     }
 
@@ -679,11 +681,11 @@ public partial class FileDialog
 
         if (this.IsDirectoryMode())
         {
-            ImGui.Text("Directory Path :"u8);
+            ImGui.Text(Locs.LabelDirectoryPath);
         }
         else
         {
-            ImGui.Text("File Name :"u8);
+            ImGui.Text(Locs.LabelFileName);
         }
 
         ImGui.SameLine();
@@ -739,7 +741,7 @@ public partial class FileDialog
         var disableOk = string.IsNullOrEmpty(this.fileNameBuffer) || (selectOnly && !this.IsItemSelected());
         if (disableOk) ImGui.PushStyleVar(ImGuiStyleVar.Alpha, 0.5f);
 
-        if (ImGui.Button("Ok"u8) && !disableOk)
+        if (ImGui.Button(Locs.ActionOK) && !disableOk)
         {
             this.isOk = true;
             res = true;
@@ -749,7 +751,7 @@ public partial class FileDialog
 
         ImGui.SameLine();
 
-        if (ImGui.Button("Cancel"u8))
+        if (ImGui.Button(Locs.ActionCancel))
         {
             this.isOk = false;
             res = true;
@@ -795,15 +797,15 @@ public partial class FileDialog
                 this.okResultToConfirm = true;
             }
 
-            var name = $"The file Already Exists !##{this.title}{this.id}OverWriteDialog";
+            var name = $"{Locs.DialogOverrideTitle}##{this.title}{this.id}OverWriteDialog";
             var res = false;
             var open = true;
 
             ImGui.OpenPopup(name);
             if (ImGui.BeginPopupModal(name, ref open, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoMove))
             {
-                ImGui.Text("Would you like to Overwrite it ?"u8);
-                if (ImGui.Button("Confirm"u8))
+                ImGui.Text(Locs.DialogOverrideText);
+                if (ImGui.Button(Locs.ActionConfirm))
                 {
                     this.okResultToConfirm = false;
                     this.isOk = true;
@@ -812,7 +814,7 @@ public partial class FileDialog
                 }
 
                 ImGui.SameLine();
-                if (ImGui.Button("Cancel"u8))
+                if (ImGui.Button(Locs.ActionCancel))
                 {
                     this.okResultToConfirm = false;
                     this.isOk = false;
@@ -827,5 +829,54 @@ public partial class FileDialog
         }
 
         return false;
+    }
+
+    private static class Locs
+    {
+        public static string ActionOK => Loc.Localize("FileDialogActionOK", "OK");
+
+        public static string ActionCancel => Loc.Localize("FileDialogActionCancel", "Cancel");
+
+        public static string ActionConfirm => Loc.Localize("FileDialogActionConfirm", "Confirm");
+
+        public static string ColumnFileName => Loc.Localize("FileDialogColumnFileName", "File Name");
+
+        public static string ColumnType => Loc.Localize("FileDialogColumnType", "Type");
+
+        public static string ColumnSize => Loc.Localize("FileDialogColumnSize", "Size");
+
+        public static string ColumnDate => Loc.Localize("FileDialogColumnDate", "Date");
+
+        public static string DialogOverrideTitle => Loc.Localize("FileDialogDialogOverrideTitle", "The file already exists!");
+
+        public static string DialogOverrideText => Loc.Localize("FileDialogDialogOverrideText", "Would you like to overwrite it?");
+
+        public static string HintResetPath => Loc.Localize("FileDialogHintResetPath", "Reset to current directory");
+
+        public static string HintCreateDirectory => Loc.Localize("FileDialogHintCreateDirectory", "Create Directory");
+
+        public static string LabelSearch => Loc.Localize("FileDialogLabelSearch", "Search:");
+
+        public static string LabelNewDirectoryName => Loc.Localize("FileDialogLabelNewDirectoryName", "New Directory Name:");
+
+        public static string LabelDirectoryPath => Loc.Localize("FileDialogLabelDirectoryPath", "Directory Path:");
+
+        public static string LabelFileName => Loc.Localize("FileDialogLabelFileName", "File Name:");
+
+        public static string QuickAccessDesktop => Loc.Localize("FileDialogQuickAccessDesktop", "Desktop");
+
+        public static string QuickAccessDocuments => Loc.Localize("FileDialogQuickAccessDocuments", "Documents");
+
+        public static string QuickAccessDownloads => Loc.Localize("FileDialogQuickAccessDownloads", "Downloads");
+
+        public static string QuickAccessFavorites => Loc.Localize("FileDialogQuickAccessFavorites", "Favorites");
+
+        public static string QuickAccessMusic => Loc.Localize("FileDialogQuickAccessMusic", "Music");
+
+        public static string QuickAccessPictures => Loc.Localize("FileDialogQuickAccessPictures", "Pictures");
+
+        public static string QuickAccessVideos => Loc.Localize("FileDialogQuickAccessVideos", "Videos");
+
+        public static string FilesSelectedCount(int count) => Loc.Localize("FileDialogFilesSelectedCount", "{0} files selected").Format(count);
     }
 }

@@ -124,7 +124,7 @@ public partial class FileDialog
             FilePath = path,
             FileModifiedDate = FormatModifiedDate(file.LastWriteTime),
             FileSize = file.Length,
-            FormattedFileSize = BytesToString(file.Length),
+            FormattedFileSize = Util.FormatBytes(file.Length),
             Type = FileStructType.File,
             Ext = file.Extension.Trim('.'),
         };
@@ -427,18 +427,18 @@ public partial class FileDialog
 
         var personal = Path.GetDirectoryName(Environment.GetFolderPath(Environment.SpecialFolder.Personal));
 
-        this.quickAccess.Add(new SideBarItem("Desktop", Environment.GetFolderPath(Environment.SpecialFolder.Desktop), FontAwesomeIcon.Desktop));
-        this.quickAccess.Add(new SideBarItem("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), FontAwesomeIcon.File));
+        this.quickAccess.Add(new SideBarItem(Locs.QuickAccessDesktop, Environment.GetFolderPath(Environment.SpecialFolder.Desktop), FontAwesomeIcon.Desktop));
+        this.quickAccess.Add(new SideBarItem(Locs.QuickAccessDocuments, Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), FontAwesomeIcon.File));
 
         if (!string.IsNullOrEmpty(personal))
         {
-            this.quickAccess.Add(new SideBarItem("Downloads", Path.Combine(personal, "Downloads"), FontAwesomeIcon.Download));
+            this.quickAccess.Add(new SideBarItem(Locs.QuickAccessDownloads, Path.Combine(personal, "Downloads"), FontAwesomeIcon.Download));
         }
 
-        this.quickAccess.Add(new SideBarItem("Favorites", Environment.GetFolderPath(Environment.SpecialFolder.Favorites), FontAwesomeIcon.Star));
-        this.quickAccess.Add(new SideBarItem("Music", Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), FontAwesomeIcon.Music));
-        this.quickAccess.Add(new SideBarItem("Pictures", Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), FontAwesomeIcon.Image));
-        this.quickAccess.Add(new SideBarItem("Videos", Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), FontAwesomeIcon.Video));
+        this.quickAccess.Add(new SideBarItem(Locs.QuickAccessFavorites, Environment.GetFolderPath(Environment.SpecialFolder.Favorites), FontAwesomeIcon.Star));
+        this.quickAccess.Add(new SideBarItem(Locs.QuickAccessMusic, Environment.GetFolderPath(Environment.SpecialFolder.MyMusic), FontAwesomeIcon.Music));
+        this.quickAccess.Add(new SideBarItem(Locs.QuickAccessPictures, Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), FontAwesomeIcon.Image));
+        this.quickAccess.Add(new SideBarItem(Locs.QuickAccessVideos, Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), FontAwesomeIcon.Video));
     }
 
     private SortingField GetNewSorting(int column)
