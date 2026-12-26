@@ -1,11 +1,10 @@
 using System.Collections.Generic;
+using System.Numerics;
 
 using Dalamud.Game.Tooltip.Classes;
 using Dalamud.Game.Tooltip.Entries;
 using Dalamud.Game.Tooltip.Nodes;
 using Dalamud.Game.Tooltip.StyleOptions;
-
-using FFXIVClientStructs.FFXIV.Common.Math;
 
 using Lumina.Text.ReadOnly;
 
@@ -108,9 +107,17 @@ public abstract class TooltipArgs
             SourcePluginName = this.SourcePluginName,
         };
 
-        foreach (var entry in this.TooltipEntries)
+        try
         {
-            tooltipNode.AddEntry(entry);
+            foreach (var entry in this.TooltipEntries)
+            {
+                tooltipNode.AddEntry(entry);
+            }
+        }
+        catch
+        {
+            tooltipNode.Dispose();
+            throw;
         }
 
         return tooltipNode;

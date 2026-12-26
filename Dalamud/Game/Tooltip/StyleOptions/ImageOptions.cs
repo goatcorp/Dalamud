@@ -1,7 +1,7 @@
+using System.Numerics;
+
 using Dalamud.Game.Tooltip.TooltipArgTypes;
 using Dalamud.NativeUi.Nodes;
-
-using FFXIVClientStructs.FFXIV.Common.Math;
 
 namespace Dalamud.Game.Tooltip.StyleOptions;
 

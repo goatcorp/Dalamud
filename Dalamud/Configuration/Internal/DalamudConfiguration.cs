@@ -562,12 +562,12 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     public BadgeCorner TitleScreenBadgeCorner { get; set; } = BadgeCorner.TopRight;
 
     /// <summary>
-    /// Gets or sets a orderd list of plugin entries for <see cref="ITooltip"/> service.
+    /// Gets or sets the order of plugins using the <see cref="ITooltip"/> service (internal name).
     /// </summary>
     public List<string> TooltipOrder { get; set; } = [];
 
     /// <summary>
-    /// Gets or sets a list plugins that the user has disabled custom tooltips for.
+    /// Gets or sets the list of plugins that the user has disabled custom tooltips for (internal name).
     /// </summary>
     public List<string> TooltipIgnore { get; set; } = [];
 

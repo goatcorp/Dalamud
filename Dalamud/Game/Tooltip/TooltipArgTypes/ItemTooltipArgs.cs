@@ -467,7 +467,7 @@ public unsafe class ItemTooltipArgs : TooltipArgs
     /// <summary>
     /// Gets or sets the materia label string.
     /// </summary>
-    public ReadOnlySeString MaterialLabelString
+    public ReadOnlySeString MateriaLabelString
     {
         get => this.StringArrayData->Span[52].AsReadOnlySeString();
         set
@@ -549,12 +549,28 @@ public unsafe class ItemTooltipArgs : TooltipArgs
 /// <summary>
 /// Generic string array helper to access strings at a certain range.
 /// </summary>
-public unsafe class StringArrayHelper(StringArrayData* stringArrayData, int startIndex, int size) : IEnumerable<ReadOnlySeString>
+public unsafe class StringArrayHelper : IEnumerable<ReadOnlySeString>
 {
+    private readonly StringArrayData* stringArrayData;
+    private readonly int startIndex;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="StringArrayHelper"/> class.
+    /// </summary>
+    /// <param name="stringArrayData">The string array to access.</param>
+    /// <param name="startIndex">Index of the first string in the range.</param>
+    /// <param name="size">Number of strings in the range.</param>
+    internal StringArrayHelper(StringArrayData* stringArrayData, int startIndex, int size)
+    {
+        this.stringArrayData = stringArrayData;
+        this.startIndex = startIndex;
+        this.Length = size;
+    }
+
     /// <summary>
     /// Gets the number of elements this helper is for.
     /// </summary>
-    public int Length { get; } = size;
+    public int Length { get; }
 
     /// <summary>
     /// Gets or sets a ReadOnlySeString at the specified index.
@@ -570,7 +586,7 @@ public unsafe class StringArrayHelper(StringArrayData* stringArrayData, int star
                 throw new IndexOutOfRangeException();
             }
 
-            return stringArrayData->Span[startIndex + index].AsReadOnlySeString();
+            return this.stringArrayData->Span[this.startIndex + index].AsReadOnlySeString();
         }
 
         set
@@ -581,7 +597,7 @@ public unsafe class StringArrayHelper(StringArrayData* stringArrayData, int star
             }
 
             using var stringBuilder = new RentedSeStringBuilder();
-            stringArrayData->SetValue(startIndex + index, stringBuilder.Builder.Append(value).GetViewAsSpan(), suppressUpdates: true);
+            this.stringArrayData->SetValue(this.startIndex + index, stringBuilder.Builder.Append(value).GetViewAsSpan(), suppressUpdates: true);
         }
     }
 

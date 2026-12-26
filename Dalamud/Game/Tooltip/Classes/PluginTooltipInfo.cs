@@ -15,6 +15,11 @@ internal class PluginTooltipInfo
     public required ReadOnlySeString SourcePluginName { get; set; } = string.Empty;
 
     /// <summary>
+    /// Gets or sets the internal name of the plugin generating this entry.
+    /// </summary>
+    public required string SourceInternalName { get; set; }
+
+    /// <summary>
     /// Gets or sets the tooltip node to be shown for this plugin.
     /// </summary>
     public required CustomTooltipNode TooltipNode { get; set; }
