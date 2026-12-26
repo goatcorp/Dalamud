@@ -5,6 +5,8 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
+using CheapLoc;
+
 using Dalamud.Bindings.ImGui;
 using Dalamud.Configuration.Internal;
 using Dalamud.Interface.Colors;
@@ -125,7 +127,7 @@ public sealed class SingleFontChooserDialog : IDisposable
     private SingleFontChooserDialog(IFontAtlas newAsyncAtlas)
     {
         this.counter = Interlocked.Increment(ref counterStatic);
-        this.title = "Choose a font...";
+        this.title = Locs.Title;
         this.popupImGuiName = $"{this.title}##{nameof(SingleFontChooserDialog)}[{this.counter}]";
         this.atlas = newAsyncAtlas;
         this.selectedFont = new() { FontId = DalamudDefaultFontAndFamilyId.Instance };
@@ -392,10 +394,10 @@ public sealed class SingleFontChooserDialog : IDisposable
         var baseOffset = ImGui.GetCursorPos() - windowPad;
 
         var actionSize = Vector2.Zero;
-        actionSize = Vector2.Max(actionSize, ImGui.CalcTextSize("OK"u8));
-        actionSize = Vector2.Max(actionSize, ImGui.CalcTextSize("Cancel"u8));
-        actionSize = Vector2.Max(actionSize, ImGui.CalcTextSize("Refresh"u8));
-        actionSize = Vector2.Max(actionSize, ImGui.CalcTextSize("Reset"u8));
+        actionSize = Vector2.Max(actionSize, ImGui.CalcTextSize(Locs.ActionOK));
+        actionSize = Vector2.Max(actionSize, ImGui.CalcTextSize(Locs.ActionCancel));
+        actionSize = Vector2.Max(actionSize, ImGui.CalcTextSize(Locs.ActionRefresh));
+        actionSize = Vector2.Max(actionSize, ImGui.CalcTextSize(Locs.ActionReset));
         actionSize += framePad * 2;
 
         var bodySize = ImGui.GetContentRegionAvail();
@@ -471,15 +473,15 @@ public sealed class SingleFontChooserDialog : IDisposable
             ImGui.PushStyleColor(ImGuiCol.HeaderHovered, Vector4.Zero);
             ImGui.PushStyleColor(ImGuiCol.HeaderActive, Vector4.Zero);
             ImGui.TableSetupColumn(
-                "Font:##familyColumn"u8,
+                Locs.LabelFont + "##familyColumn",
                 ImGuiTableColumnFlags.WidthStretch,
                 0.4f);
             ImGui.TableSetupColumn(
-                "Style:##fontColumn"u8,
+                Locs.LabelStyle + "##fontColumn",
                 ImGuiTableColumnFlags.WidthStretch,
                 0.4f);
             ImGui.TableSetupColumn(
-                "Size:##sizeColumn"u8,
+                Locs.LabelSize + "##sizeColumn",
                 ImGuiTableColumnFlags.WidthStretch,
                 0.2f);
             ImGui.TableHeadersRow();
@@ -511,7 +513,7 @@ public sealed class SingleFontChooserDialog : IDisposable
 
         ImGui.EndChild();
 
-        ImGui.Checkbox("Show advanced options"u8, ref this.useAdvancedOptions);
+        ImGui.Checkbox(Locs.ShowAdvancedOptions, ref this.useAdvancedOptions);
         if (this.useAdvancedOptions)
         {
             if (this.DrawAdvancedOptions())
@@ -540,7 +542,7 @@ public sealed class SingleFontChooserDialog : IDisposable
         if (this.fontHandle is null)
         {
             ImGui.SetCursorPos(ImGui.GetCursorPos() + ImGui.GetStyle().FramePadding);
-            ImGui.Text("Select a font."u8);
+            ImGui.Text(Locs.SelectAFont);
         }
         else if (this.fontHandle.LoadException is { } loadException)
         {
@@ -552,7 +554,7 @@ public sealed class SingleFontChooserDialog : IDisposable
         else if (!this.fontHandle.Available)
         {
             ImGui.SetCursorPos(ImGui.GetCursorPos() + ImGui.GetStyle().FramePadding);
-            ImGui.Text("Loading font..."u8);
+            ImGui.Text(Locs.LoadingFont);
         }
         else
         {
@@ -572,14 +574,14 @@ public sealed class SingleFontChooserDialog : IDisposable
         if (this.fontFamilies?.IsCompleted is not true)
         {
             ImGui.SetScrollY(0);
-            ImGui.Text("Loading..."u8);
+            ImGui.Text(Locs.Loading);
             return false;
         }
 
         if (!this.fontFamilies.IsCompletedSuccessfully)
         {
             ImGui.SetScrollY(0);
-            ImGui.Text("Error: " + this.fontFamilies.Exception);
+            ImGui.Text(Locs.Error(this.fontFamilies.Exception));
             return false;
         }
 
@@ -736,13 +738,13 @@ public sealed class SingleFontChooserDialog : IDisposable
     {
         if (this.fontFamilies?.IsCompleted is not true)
         {
-            ImGui.Text("Loading..."u8);
+            ImGui.Text(Locs.Loading);
             return changed;
         }
 
         if (!this.fontFamilies.IsCompletedSuccessfully)
         {
-            ImGui.Text("Error: " + this.fontFamilies.Exception);
+            ImGui.Text(Locs.Error(this.fontFamilies.Exception));
             return changed;
         }
 
@@ -1028,9 +1030,9 @@ public sealed class SingleFontChooserDialog : IDisposable
         if (!ImGui.BeginTable("##advancedOptions"u8, 4))
             return false;
 
-        var labelWidth = ImGui.CalcTextSize("Letter Spacing:"u8).X;
-        labelWidth = Math.Max(labelWidth, ImGui.CalcTextSize("Offset:"u8).X);
-        labelWidth = Math.Max(labelWidth, ImGui.CalcTextSize("Line Height:"u8).X);
+        var labelWidth = ImGui.CalcTextSize(Locs.LabelLetterSpacing).X;
+        labelWidth = Math.Max(labelWidth, ImGui.CalcTextSize(Locs.LabelOffset).X);
+        labelWidth = Math.Max(labelWidth, ImGui.CalcTextSize(Locs.LabelLineHeight).X);
         labelWidth += ImGui.GetStyle().FramePadding.X;
 
         var inputWidth = ImGui.CalcTextSize("000.000"u8).X + (ImGui.GetStyle().FramePadding.X * 2);
@@ -1054,7 +1056,7 @@ public sealed class SingleFontChooserDialog : IDisposable
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
         ImGui.AlignTextToFramePadding();
-        ImGui.Text("Offset:"u8);
+        ImGui.Text(Locs.LabelOffset);
 
         ImGui.TableNextColumn();
         if (FloatInputText(
@@ -1085,7 +1087,7 @@ public sealed class SingleFontChooserDialog : IDisposable
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
         ImGui.AlignTextToFramePadding();
-        ImGui.Text("Letter Spacing:"u8);
+        ImGui.Text(Locs.LabelLetterSpacing);
 
         ImGui.TableNextColumn();
         if (FloatInputText(
@@ -1100,7 +1102,7 @@ public sealed class SingleFontChooserDialog : IDisposable
         ImGui.TableNextRow();
         ImGui.TableNextColumn();
         ImGui.AlignTextToFramePadding();
-        ImGui.Text("Line Height:"u8);
+        ImGui.Text(Locs.LabelLineHeight);
 
         ImGui.TableNextColumn();
         if (FloatInputText(
@@ -1174,15 +1176,15 @@ public sealed class SingleFontChooserDialog : IDisposable
             || this.FontFamilyExcludeFilter?.Invoke(this.selectedFont.FontId.Family) is true)
         {
             ImGui.BeginDisabled();
-            ImGui.Button("OK"u8, buttonSize);
+            ImGui.Button(Locs.ActionOK, buttonSize);
             ImGui.EndDisabled();
         }
-        else if (ImGui.Button("OK"u8, buttonSize))
+        else if (ImGui.Button(Locs.ActionOK, buttonSize))
         {
             this.tcs.SetResult(this.selectedFont);
         }
 
-        if (ImGui.Button("Cancel"u8, buttonSize))
+        if (ImGui.Button(Locs.ActionCancel, buttonSize))
         {
             this.Cancel();
         }
@@ -1193,10 +1195,10 @@ public sealed class SingleFontChooserDialog : IDisposable
         {
             isFirst = doRefresh = this.fontFamilies is null;
             ImGui.BeginDisabled();
-            ImGui.Button("Refresh"u8, buttonSize);
+            ImGui.Button(Locs.ActionRefresh, buttonSize);
             ImGui.EndDisabled();
         }
-        else if (ImGui.Button("Refresh"u8, buttonSize))
+        else if (ImGui.Button(Locs.ActionRefresh, buttonSize))
         {
             doRefresh = true;
         }
@@ -1233,7 +1235,7 @@ public sealed class SingleFontChooserDialog : IDisposable
 
         if (this.useAdvancedOptions)
         {
-            if (ImGui.Button("Reset"u8, buttonSize))
+            if (ImGui.Button(Locs.ActionReset, buttonSize))
             {
                 this.selectedFont = this.selectedFont with
                 {
@@ -1302,5 +1304,40 @@ public sealed class SingleFontChooserDialog : IDisposable
             this.LetterSpacingText = $"{spec.LetterSpacing:0.##}";
             this.LineHeightText = $"{spec.LineHeight:0.##}";
         }
+    }
+
+    private static class Locs
+    {
+        public static string Title => Loc.Localize("SingleFontChooserDialogTitle", "Choose a font...");
+
+        public static string ActionOK => Loc.Localize("SingleFontChooserDialogActionOK", "OK");
+
+        public static string ActionCancel => Loc.Localize("SingleFontChooserDialogActionCancel", "Cancel");
+
+        public static string ActionRefresh => Loc.Localize("SingleFontChooserDialogActionRefresh", "Refresh");
+
+        public static string ActionReset => Loc.Localize("SingleFontChooserDialogActionReset", "Reset");
+
+        public static string LabelFont => Loc.Localize("SingleFontChooserDialogLabelFont", "Font:");
+
+        public static string LabelStyle => Loc.Localize("SingleFontChooserDialogLabelStyle", "Style:");
+
+        public static string LabelSize => Loc.Localize("SingleFontChooserDialogLabelSize", "Size:");
+
+        public static string LabelLetterSpacing => Loc.Localize("SingleFontChooserDialogLabelLetterSpacing", "Letter Spacing:");
+
+        public static string LabelOffset => Loc.Localize("SingleFontChooserDialogLabelOffset", "Offset:");
+
+        public static string LabelLineHeight => Loc.Localize("SingleFontChooserDialogLabelLineHeight", "Line Height:");
+
+        public static string ShowAdvancedOptions => Loc.Localize("SingleFontChooserDialogShowAdvancedOptions", "Show advanced options");
+
+        public static string SelectAFont => Loc.Localize("SingleFontChooserDialogSelectAFont", "Select a font.");
+
+        public static string LoadingFont => Loc.Localize("SingleFontChooserDialogLoadingFont", "Loading font...");
+
+        public static string Loading => Loc.Localize("SingleFontChooserDialogLoading", "Loading...");
+
+        public static string Error(Exception exception) => Loc.Localize("SingleFontChooserDialogError", "Error: {0}").Format(exception);
     }
 }
