@@ -1,3 +1,4 @@
+using Dalamud.Game.Tooltip.Enums;
 using Dalamud.Game.Tooltip.TooltipArgTypes;
 using Dalamud.NativeUi.Nodes;
 
@@ -21,5 +22,5 @@ public class ImageOptions
     /// <summary>
     /// Gets or sets a value indicating whether this node should be centered horizontally in the tooltip.
     /// </summary>
-    public bool Centered { get; set; } = false;
+    public ImageAlignment Alignment { get; set; } = ImageAlignment.Left;
 }
