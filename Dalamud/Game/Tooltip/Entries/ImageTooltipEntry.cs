@@ -1,6 +1,6 @@
-using Dalamud.Game.Tooltip.StyleOptions;
+using System.Numerics;
 
-using FFXIVClientStructs.FFXIV.Common.Math;
+using Dalamud.Game.Tooltip.StyleOptions;
 
 namespace Dalamud.Game.Tooltip.Entries;
 

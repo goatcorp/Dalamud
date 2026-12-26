@@ -24,6 +24,7 @@ internal class DalamudSelfTests : IServiceType
             new ContextMenuSelfTestStep(),
             new NamePlateSelfTestStep(),
             new NativeOverlaySelfTestStep(),
+            new TooltipSelfTestStep(),
             new ActorTableSelfTestStep(),
             new FateTableSelfTestStep(),
             new AetheryteListSelfTestStep(),

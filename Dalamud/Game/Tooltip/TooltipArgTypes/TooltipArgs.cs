@@ -127,9 +127,17 @@ public abstract class TooltipArgs
             SourcePluginName = this.SourcePluginName,
         };
 
-        foreach (var entry in this.TooltipEntries)
+        try
         {
-            tooltipNode.AddEntry(entry);
+            foreach (var entry in this.TooltipEntries)
+            {
+                tooltipNode.AddEntry(entry);
+            }
+        }
+        catch
+        {
+            tooltipNode.Dispose();
+            throw;
         }
 
         return tooltipNode;
