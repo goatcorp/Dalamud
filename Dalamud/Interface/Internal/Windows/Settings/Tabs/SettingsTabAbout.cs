@@ -204,6 +204,9 @@ safetyhook
 by cursey
 Licensed under the Boost Software License
 
+""Thank You For The Plugins""
+Graciously provided to the Dalamud team by Quackative Blue Mallard XI
+
 Please see licenses.txt for more information.
 
 
