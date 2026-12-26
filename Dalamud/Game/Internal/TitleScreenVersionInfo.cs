@@ -134,7 +134,7 @@ internal sealed unsafe class TitleScreenVersionInfo : IInternalDisposableService
 
         public static string VersionInfo(int pluginCount) => pluginCount switch
         {
-            1 => Loc.Localize("TitleScreenVersionInfoOne", "Dalamud: {0} - {1} plugin loaded").Format(Versioning.GetScmVersion(), pluginCount),
+            1 => Loc.Localize("TitleScreenVersionInfoOne", "Dalamud: {0} - 1 plugin loaded").Format(Versioning.GetScmVersion()),
             _ => Loc.Localize("TitleScreenVersionInfoOther", "Dalamud: {0} - {1} plugins loaded").Format(Versioning.GetScmVersion(), pluginCount),
         };
     }
