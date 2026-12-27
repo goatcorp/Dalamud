@@ -20,6 +20,7 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.GamePad;
 using Dalamud.Game.ClientState.Keys;
 using Dalamud.Game.Gui;
+using Dalamud.Game.Performance;
 using Dalamud.Hooking;
 using Dalamud.Interface.Animation.EasingFunctions;
 using Dalamud.Interface.Colors;
@@ -120,7 +121,8 @@ internal class DalamudInterface : IInternalDisposableService
         GameGui gameGui,
         ConsoleManager consoleManager,
         AddonLifecycle addonLifecycle,
-        SelfTestRegistry selfTestRegistry)
+        SelfTestRegistry selfTestRegistry,
+        NativeProfiler nativeProfiler)
     {
         this.dalamud = dalamud;
         this.configuration = configuration;
@@ -133,7 +135,7 @@ internal class DalamudInterface : IInternalDisposableService
         this.dataWindow = new DataWindow(this.WindowSystem) { IsOpen = false };
         this.gamepadModeNotifier = new GamepadModeNotifier(fontAtlasFactory);
         this.consoleWindow = new ConsoleWindow(configuration) { IsOpen = configuration.LogOpenAtStartup };
-        this.pluginStatWindow = new PluginStatWindow { IsOpen = false };
+        this.pluginStatWindow = new PluginStatWindow(nativeProfiler) { IsOpen = false };
         this.pluginWindow = new PluginInstallerWindow(pluginImageCache, configuration) { IsOpen = false };
         this.settingsWindow = new SettingsWindow { IsOpen = false };
         this.selfTestWindow = new SelfTestWindow(selfTestRegistry) { IsOpen = false };
