@@ -145,7 +145,7 @@ internal class Tooltip : IInternalDisposableService
             return;
         }
 
-        var addon = unitManager->GetAddonByName(ItemDetailAddonName);
+        var addon = unitManager->GetAddonByName("ItemDetail"u8);
         if (addon is null)
         {
             return;

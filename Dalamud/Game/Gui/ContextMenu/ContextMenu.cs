@@ -95,8 +95,8 @@ internal sealed unsafe class ContextMenu : IInternalDisposableService, IContextM
         if (manager == null)
             return;
 
-        var menu = manager->GetAddonByName("ContextMenu");
-        var submenu = manager->GetAddonByName("AddonContextSub");
+        var menu = manager->GetAddonByName("ContextMenu"u8);
+        var submenu = manager->GetAddonByName("AddonContextSub"u8);
         if (menu == null || submenu == null)
             return;
 
