@@ -18,48 +18,51 @@ internal unsafe class NativeProfiler : IInternalDisposableService
     private static readonly ModuleLog Log = new("NativeProfiler");
     private static readonly nint GameBaseAddress = Process.GetCurrentProcess().MainModule!.BaseAddress;
 
-    private readonly NativeProfilerAddressResolver addressResolver;
     private readonly Hook<TaskManager.RootTask.Delegates.Execute>? executeTaskHook;
 
-    private readonly Dictionary<nint, string> taskNames;
+    // Indexes are the priority mapping in the TaskManager.
+    private readonly Dictionary<int, string> taskNames = new()
+    {
+        [0] = "Begin",
+        [2] = "Streaming Player",
+        [3] = "Environment Manager",
+        [7] = "Update Input Device",
+        [9] = "Input Device Apply",
+        [10] = "File Manager",
+        [11] = "Schedule Management",
+        [12] = "BG Collision Module Update",
+        [15] = "BG Collision Module On End Of Frame",
+        [13] = "Update Network",
+        [14] = "Update Input UI",
+        [16] = "Update Game",
+        [17] = "Update Camera",
+        [18] = "Update Graphics Scene",
+        [19] = "Update Havok Animation",
+        [20] = "On Needed World Matrix Of Current Frame",
+        [22] = "Update Look At InverseKinematics",
+        [25] = "Update Bone Physics",
+        [27] = "Post Update Graphics Scene",
+        [28] = "Update Graphics Render",
+        [30] = "Render Graphics Render",
+        [32] = "ScreenShot",
+        [33] = "Housing Event",
+        [34] = "Layout World",
+        [35] = "Resource Manager",
+        [37] = "Interval Framework Begin",
+        [39] = "Interval End",
+        [41] = "Draw 2D Begin",
+    };
 
     [ServiceManager.ServiceConstructor]
     private NativeProfiler(TargetSigScanner sigScanner)
     {
-        this.addressResolver = new NativeProfilerAddressResolver();
-        this.addressResolver.Setup(sigScanner);
-
-        this.taskNames = new Dictionary<nint, string>
-        {
-            [this.addressResolver.TaskBegin] = "Begin",
-            [this.addressResolver.TaskDraw2DBegin] = "Draw 2D Begin",
-            [this.addressResolver.TaskUpdateInputDevice] = "Update Input Device",
-            [this.addressResolver.TaskUpdateInputUi] = "Update Input UI",
-            [this.addressResolver.TaskInputDeviceApply] = "Input Device Apply",
-            [this.addressResolver.TaskUpdateCamera] = "Update Camera",
-            [this.addressResolver.TaskUpdateNetwork] = "Update Network",
-            [this.addressResolver.TaskIntervalFrameworkBegin] = "Interval Framework Begin",
-            [this.addressResolver.TaskIntervalEnd] = "Interval End",
-            [this.addressResolver.TaskUpdateGraphicsScene] = "Update Graphics Scene",
-            [this.addressResolver.TaskPostUpdateGraphicsScene] = "Post Update Graphics Scene",
-            [this.addressResolver.TaskUpdateGraphicsRender] = "Update Graphics Render",
-            [this.addressResolver.TaskRenderGraphicsRender] = "Render Graphics Render",
-            [this.addressResolver.TaskUpdateHavokAnimation] = "Update Havok Animation",
-            [this.addressResolver.TaskUpdateBonePhysics] = "Update Bone Physics",
-            [this.addressResolver.TaskUpdateLookAtIk] = "Update Look At InverseKinematics",
-            [this.addressResolver.TaskOnNeededWorldMatrixOfCurrentFrame] = "On Needed World Matrix Of Current Frame",
-            [this.addressResolver.TaskLayoutWorld] = "Layout World",
-            [this.addressResolver.TaskHousingEvent] = "Housing Event",
-            [this.addressResolver.TaskResourceManager] = "Resource Manager",
-            [this.addressResolver.TaskUpdateGame] = "Update Game",
-        };
-
-        if (this.addressResolver.RootTaskExecute == nint.Zero)
+        var rootTaskExecute = sigScanner.ScanText("40 57 48 83 EC ?? 48 8B 49 ?? 48 8B FA 48 85 C9 74 ?? 48 89 5C 24");
+        if (rootTaskExecute == nint.Zero)
         {
             return;
         }
 
-        this.executeTaskHook = Hook<TaskManager.RootTask.Delegates.Execute>.FromAddress(this.addressResolver.RootTaskExecute, this.ExecuteTaskDetour);
+        this.executeTaskHook = Hook<TaskManager.RootTask.Delegates.Execute>.FromAddress(rootTaskExecute, this.ExecuteTaskDetour);
         this.executeTaskHook.Enable();
     }
 
@@ -117,6 +120,40 @@ internal unsafe class NativeProfiler : IInternalDisposableService
         }
     }
 
+    private static nint GetActualFuncAddress(ref TaskManager.RootTask task)
+    {
+        fixed (TaskManager.RootTask* thisPtr = &task)
+        {
+            return GetActualFuncAddress(thisPtr);
+        }
+    }
+
+    private static nint GetActualFuncAddress(TaskManager.RootTask* task)
+    {
+        if (task->Func is not null)
+        {
+            return (nint)task->Func;
+        }
+
+        if (task->Next is not null)
+        {
+            if (task->Next->Func is not null)
+            {
+                return (nint)task->Next->Func;
+            }
+
+            if (task->Next->Next is not null)
+            {
+                if (task->Next->Next->Func is not null)
+                {
+                    return (nint)task->Next->Next->Func;
+                }
+            }
+        }
+
+        return nint.Zero;
+    }
+
     private void ExecuteTaskDetour(TaskManager.RootTask* thisPtr, void* userData)
     {
         var startTimestamp = Stopwatch.GetTimestamp();
@@ -151,21 +188,27 @@ internal unsafe class NativeProfiler : IInternalDisposableService
             return null;
         }
 
-        if (task->Next is not null)
+        var targetFunc = GetActualFuncAddress(task);
+        if (targetFunc == nint.Zero)
         {
-            return this.GetTaskName((nint)task->Next->Func);
+            return null;
+        }
+
+        var taskSpan = TaskManager.Instance()->TaskListSpan;
+        for (var index = 0; index < taskSpan.Length; index++)
+        {
+            var potentialFunc = GetActualFuncAddress(ref taskSpan[index]);
+            if (potentialFunc == targetFunc)
+            {
+                if (this.taskNames.TryGetValue(index, out var name))
+                {
+                    return name;
+                }
+
+                return $"Other +0x{targetFunc - GameBaseAddress:X}";
+            }
         }
 
         return null;
-    }
-
-    private string? GetTaskName(nint functionAddress)
-    {
-        if (functionAddress == nint.Zero) return null;
-
-        if (this.taskNames.TryGetValue(functionAddress, out var taskName)) return taskName;
-
-        var relativeAddress = functionAddress - GameBaseAddress;
-        return $"Other 0x{relativeAddress}";
     }
 }
