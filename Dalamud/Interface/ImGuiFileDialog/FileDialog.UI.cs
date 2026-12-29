@@ -256,7 +256,7 @@ public partial class FileDialog
         if (this.createDirectoryMode)
         {
             ImGui.SameLine();
-            ImGui.SetTooltip(Locs.LabelNewDirectoryName);
+            ImGui.Text(Locs.LabelNewDirectoryName);
 
             ImGui.SameLine();
             ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - Scaled(100));
