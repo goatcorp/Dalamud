@@ -91,6 +91,12 @@ public interface ICharacter : IGameObject
     uint NameId { get; }
 
     /// <summary>
+    /// Gets the ContentId of the character.
+    /// A ContentId is a unique number assigned to a character that will persist through namechanges and server transfers.
+    /// </summary>
+    ulong ContentId { get; }
+
+    /// <summary>
     /// Gets the current online status of the character.
     /// </summary>
     RowRef<OnlineStatus> OnlineStatus { get; }
@@ -177,6 +183,9 @@ internal unsafe class Character : GameObject, ICharacter
 
     /// <inheritdoc/>
     public uint NameId => this.Struct->NameId;
+
+    /// <inheritdoc/>
+    public ulong ContentId => this.Struct->ContentId;
 
     /// <inheritdoc/>
     public RowRef<OnlineStatus> OnlineStatus => LuminaUtils.CreateRef<OnlineStatus>(this.Struct->CharacterData.OnlineStatus);
