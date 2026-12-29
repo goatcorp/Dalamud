@@ -247,9 +247,8 @@ public unsafe struct GameInventoryItem : IEquatable<GameInventoryItem>
 
     /// <summary>
     /// Gets the items crafter's content id.
-    /// NOTE: I'm not sure if this is a good idea to include or not in the dalamud api. Marked internal for now.
     /// </summary>
-    internal ulong CrafterContentId => this.InternalItem.GetCrafterContentId();
+    public ulong CrafterContentId => this.InternalItem.GetCrafterContentId();
 
     /// <summary>
     /// Gets a value indicating whether the Materia fields are used to store a date.
