@@ -55,6 +55,14 @@ internal record RemotePluginManifest : PluginManifest
     [JsonIgnore]
     public bool IsAppliedTrackAvailable => base.IsAvailableForTesting;
 
+    /// <summary>
+    /// Get the API level of the normal or testing version.
+    /// </summary>
+    /// <param name="useTesting">Whether to get the API level of the testing version.</param>
+    /// <returns>The API level.</returns>
+    public int GetApiLevel(bool useTesting)
+        => useTesting ? this.TestingDalamudApiLevel ?? this.DalamudApiLevel : this.DalamudApiLevel;
+
     // Not cached lazily, as that would change the hash code of this record while it is used as a dictionary key.
     [OnDeserialized]
     private void CacheTestingInformation(StreamingContext context)

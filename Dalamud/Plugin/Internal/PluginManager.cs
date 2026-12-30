@@ -1418,6 +1418,9 @@ internal class PluginManager : IInternalDisposableService
 
     private async Task<Stream> DownloadPluginAsync(RemotePluginManifest repoManifest, bool useTesting)
     {
+        if (repoManifest.GetApiLevel(useTesting) != DalamudApiLevel)
+            throw new InvalidPluginOperationException($"Unable to install {repoManifest.Name}, it is for API level {repoManifest.GetApiLevel(useTesting)} instead of {DalamudApiLevel}");
+
         var downloadUrl = useTesting ? repoManifest.DownloadLinkTesting : repoManifest.DownloadLinkInstall;
         var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl)
         {

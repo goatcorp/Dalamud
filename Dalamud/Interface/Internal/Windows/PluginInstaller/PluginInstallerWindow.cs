@@ -2649,7 +2649,8 @@ internal class PluginInstallerWindow : Window, IDisposable
         var wasSeen = this.WasPluginSeen(manifest.InternalName);
 
         var isOutdated = this.IsAvailableManifestOutdated(manifest, useTesting);
-        var isIncompatible = this.IsAvailableManifestIncompatible(manifest);
+        var isIncompatible = this.IsAvailableManifestIncompatible(manifest) ||
+                             manifest.GetApiLevel(useTesting) > PluginManager.DalamudApiLevel;
 
         var enableInstallButton = this.updateStatus != OperationStatus.InProgress &&
                                   this.installStatus != OperationStatus.InProgress &&
@@ -2806,7 +2807,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         if (!manifest.IsTestingExclusive)
         {
-            using var outdated = ImRaii.Disabled(this.IsAvailableManifestOutdated(manifest, false));
+            using var incompatible = ImRaii.Disabled(manifest.DalamudApiLevel != PluginManager.DalamudApiLevel);
             if (ImGui.Selectable($"{Locs.TestingTrack_Entry(Locs.TestingTrack_Stable, manifest.AssemblyVersion, manifest.DalamudApiLevel)}##stable", selectedTrack == null))
                 onTrackPicked(null);
         }
@@ -4202,13 +4203,7 @@ internal class PluginInstallerWindow : Window, IDisposable
     }
 
     private bool IsAvailableManifestOutdated(RemotePluginManifest manifest, bool useTesting)
-    {
-        var effectiveApiLevel = useTesting && manifest.TestingDalamudApiLevel.HasValue
-                                    ? manifest.TestingDalamudApiLevel.Value
-                                    : manifest.DalamudApiLevel;
-
-        return effectiveApiLevel < PluginManager.DalamudApiLevel;
-    }
+        => manifest.GetApiLevel(useTesting) < PluginManager.DalamudApiLevel;
 
     private bool IsAvailableManifestIncompatible(RemotePluginManifest manifest)
         => manifest.MinimumDalamudVersion != null && manifest.MinimumDalamudVersion > Versioning.GetAssemblyVersionParsed();
