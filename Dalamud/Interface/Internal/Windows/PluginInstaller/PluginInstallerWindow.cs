@@ -476,17 +476,6 @@ internal class PluginInstallerWindow : Window, IDisposable
         configuration.QueueSave();
     }
 
-    private static void SetTestingBranch(IPluginManifest manifest, string? branch)
-    {
-        var configuration = Service<DalamudConfiguration>.Get();
-
-        configuration.PluginTestingOptIns.RemoveAll(x => x.InternalName == manifest.InternalName);
-        if (branch != null)
-            configuration.PluginTestingOptIns.Add(new PluginTestingOptIn(manifest.InternalName, branch));
-
-        configuration.QueueSave();
-    }
-
     private static void DrawProgressBar<T>(IEnumerable<T> items, Func<T, bool> pendingFunc, Func<T, bool> totalFunc, Action<T> renderPending)
     {
         var windowSize = ImGui.GetWindowSize();
@@ -2775,7 +2764,7 @@ internal class PluginInstallerWindow : Window, IDisposable
                 this.DrawTestingTrackCombo(
                     manifest,
                     useTesting || manifest.IsTestingExclusive ? pluginManager.GetTestingTrack(manifest) : null,
-                    track => SetTestingBranch(manifest, track?.Name ?? PluginTestingOptIn.StableBranch));
+                    track => pluginManager.SetTestingBranch(manifest, track?.Name ?? PluginTestingOptIn.StableBranch));
             }
 
             ImGui.SameLine();
@@ -2889,15 +2878,16 @@ internal class PluginInstallerWindow : Window, IDisposable
 
     private void SwitchTestingTrack(LocalPlugin plugin, RemotePluginManifest manifest, PluginTestingTrack? track)
     {
+        var pluginManager = Service<PluginManager>.Get();
         var previousBranch = Service<DalamudConfiguration>.Get().PluginTestingOptIns
                                                           .FirstOrDefault(x => x.InternalName == manifest.InternalName)?.Branch;
-        SetTestingBranch(manifest, track?.Name ?? PluginTestingOptIn.StableBranch);
-        var manifestForTrack = Service<PluginManager>.Get().ApplyTestingTrack(manifest);
+        pluginManager.SetTestingBranch(manifest, track?.Name ?? PluginTestingOptIn.StableBranch);
+        var manifestForTrack = pluginManager.ApplyTestingTrack(manifest);
 
         Task.Run(async () =>
         {
             if (!await this.UpdateSinglePlugin(new AvailablePluginUpdate(plugin, manifestForTrack, track != null) { IsTrackSwitch = true }))
-                SetTestingBranch(manifest, previousBranch);
+                pluginManager.SetTestingBranch(manifest, previousBranch);
 
             this.pickedBranchesByWorkingPluginId.TryRemove(plugin.EffectiveWorkingPluginId, out _);
         });

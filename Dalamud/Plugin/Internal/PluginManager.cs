@@ -375,6 +375,23 @@ internal class PluginManager : IInternalDisposableService
     }
 
     /// <summary>
+    /// Set the testing branch the user is opted into for a plugin.
+    /// </summary>
+    /// <param name="manifest">Manifest of the plugin.</param>
+    /// <param name="branch">The branch to use, or null to opt out of testing.</param>
+    public void SetTestingBranch(IPluginManifest manifest, string? branch)
+    {
+        // Plugins are updated in parallel, and the list is read while drawing, so it is replaced instead of modified
+        lock (this.configuration)
+        {
+            var optIns = this.configuration.PluginTestingOptIns!.Where(x => x.InternalName != manifest.InternalName);
+            this.configuration.PluginTestingOptIns = (branch == null ? optIns : optIns.Append(new PluginTestingOptIn(manifest.InternalName, branch))).ToList();
+        }
+
+        this.configuration.QueueSave();
+    }
+
+    /// <summary>
     /// For a given manifest, get the testing track the user picked.
     /// Falls back to the first track if the picked one is not offered.
     /// </summary>
@@ -1138,6 +1155,9 @@ internal class PluginManager : IInternalDisposableService
                 updateStatus.Status = PluginUpdateStatus.StatusKind.FailedLoad;
                 return updateStatus;
             }
+
+            if (plugin.IsTesting && !metadata.UseTesting && this.HasTestingOptIn(metadata.UpdateManifest))
+                this.SetTestingBranch(metadata.UpdateManifest, PluginTestingOptIn.StableBranch);
         }
 
         if (notify && updateStatus.Status == PluginUpdateStatus.StatusKind.Success)
@@ -1856,13 +1876,16 @@ internal class PluginManager : IInternalDisposableService
     }
 
     /// <summary>
-    /// Testing builds stay on their track as long as it offers a version, and normal builds never update to a testing track.
+    /// Testing builds stay on their track until a compatible normal version is higher, and normal builds never update to a testing track.
     /// </summary>
     private bool ShouldUpdateToTesting(LocalPlugin plugin, RemotePluginManifest manifest)
         => this.configuration.DoPluginTest &&
            this.HasTestingOptIn(manifest) &&
            (plugin.IsTesting || manifest.IsTestingExclusive) &&
-           manifest.TestingAssemblyVersion != null;
+           manifest.TestingAssemblyVersion != null &&
+           (manifest.IsTestingExclusive ||
+            manifest.DalamudApiLevel != DalamudApiLevel ||
+            manifest.TestingAssemblyVersion >= manifest.AssemblyVersion);
 
     private void DetectAvailablePluginUpdates()
     {
