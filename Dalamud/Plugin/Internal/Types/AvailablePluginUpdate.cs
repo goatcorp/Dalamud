@@ -36,6 +36,11 @@ internal record AvailablePluginUpdate
     public bool UseTesting { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether the user is switching tracks, in which case the version may be the same or lower.
+    /// </summary>
+    public bool IsTrackSwitch { get; init; }
+
+    /// <summary>
     /// Gets the effective version to use for the update.
     /// </summary>
     public Version EffectiveVersion => (this.UseTesting ? this.UpdateManifest.TestingAssemblyVersion : this.UpdateManifest.AssemblyVersion)
