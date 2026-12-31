@@ -43,6 +43,8 @@ internal sealed class SettingsTabLook : SettingsTab
 
     public override SettingsOpenKind Kind => SettingsOpenKind.LookAndFeel;
 
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.Palette;
+
     public override SettingsEntry[] Entries { get; } =
     [
         new GapSettingsEntry(5, true),

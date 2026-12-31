@@ -40,6 +40,8 @@ internal sealed class SettingsTabAudio : SettingsTab
 
     public override SettingsOpenKind Kind => SettingsOpenKind.Audio;
 
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.VolumeUp;
+
     public override void OnOpen()
     {
         this.levels.Clear();

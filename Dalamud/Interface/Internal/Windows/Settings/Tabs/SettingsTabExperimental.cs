@@ -195,6 +195,8 @@ internal sealed class SettingsTabExperimental : SettingsTab
 
     public override SettingsOpenKind Kind => SettingsOpenKind.Experimental;
 
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.Flask;
+
     public override SettingsEntry[] Entries { get; }
 
     public override void Draw()

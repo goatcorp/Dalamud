@@ -27,6 +27,8 @@ internal sealed class SettingsTabDtr : SettingsTab
 
     public override SettingsOpenKind Kind => SettingsOpenKind.ServerInfoBar;
 
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.Wifi;
+
     public override SettingsEntry[] Entries { get; } = [];
 
     public override void Draw()

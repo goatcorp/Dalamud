@@ -15,6 +15,8 @@ internal sealed class SettingsTabGeneral : SettingsTab
 
     public override SettingsOpenKind Kind => SettingsOpenKind.General;
 
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.Cog;
+
     public override SettingsEntry[] Entries { get; } =
     [
         new LanguageChooserSettingsEntry(),

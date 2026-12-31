@@ -27,6 +27,8 @@ internal class SettingsTabTooltips : SettingsTab
 
     public override SettingsOpenKind Kind => SettingsOpenKind.Tooltips;
 
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.CommentAlt;
+
     public override void Draw()
     {
         ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, Loc.Localize("DalamudSettingGameTooltipsHint", "Plugins can put additional information into your in-game tooltips.\nYou can reorder and disable these here."));

@@ -34,6 +34,8 @@ internal sealed class SettingsTabAutoUpdates : SettingsTab
 
     public override SettingsOpenKind Kind => SettingsOpenKind.AutoUpdates;
 
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.SyncAlt;
+
     public override void Draw()
     {
         ImGui.TextColoredWrapped(ImGuiColors.DalamudWhite, Loc.Localize("DalamudSettingsAutoUpdateHint",

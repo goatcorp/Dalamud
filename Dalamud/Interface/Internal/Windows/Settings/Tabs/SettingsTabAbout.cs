@@ -242,6 +242,8 @@ Contribute at: https://github.com/goatcorp/Dalamud
 
     public override SettingsOpenKind Kind => SettingsOpenKind.About;
 
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.InfoCircle;
+
     public override SettingsEntry[] Entries { get; } = [];
 
     /// <inheritdoc/>
