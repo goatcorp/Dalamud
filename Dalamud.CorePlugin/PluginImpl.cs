@@ -102,7 +102,8 @@ namespace Dalamud.CorePlugin
         /// <inheritdoc />
         public async Task LoadAsync(CancellationToken cancellationToken)
         {
-            await Task.Delay(10000, cancellationToken);
+            //wait Task.Delay(10000, cancellationToken);
+            await Task.Delay(Timeout.Infinite);
             this.pluginLog.Information("LoadAsync completed!");
         }
 

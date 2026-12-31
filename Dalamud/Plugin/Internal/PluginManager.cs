@@ -61,6 +61,7 @@ internal class PluginManager : IInternalDisposableService
     private readonly List<LocalPlugin> installedPluginsList = [];
     private readonly List<RemotePluginManifest> availablePluginsList = [];
     private readonly List<AvailablePluginUpdate> updatablePluginsList = [];
+    private readonly List<PluginDef> pendingBootPluginsList = [];
 
     private readonly Task<DalamudLinkPayload> openInstallerWindowPluginChangelogsLink;
 
@@ -217,6 +218,18 @@ internal class PluginManager : IInternalDisposableService
     }
 
     /// <summary>
+    /// Gets a copy of the list of all plugins that have not finished loading from boot.
+    /// </summary>
+    public IEnumerable<PluginDef> PendingBootPlugins
+    {
+        get
+        {
+            using (this.pluginListLock.EnterScope())
+                return this.pendingBootPluginsList.ToList();
+        }
+    }
+
+    /// <summary>
     /// Gets the main repository.
     /// </summary>
     public PluginRepository MainRepo { get; }
@@ -230,6 +243,11 @@ internal class PluginManager : IInternalDisposableService
     /// Gets a value indicating whether plugins are not still loading from boot.
     /// </summary>
     public bool PluginsReady { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether <see cref="PendingBootPlugins"/> has been populated.
+    /// </summary>
+    public bool BootPluginsKnown { get; private set; }
 
     /// <summary>
     /// Gets a value indicating whether all added repos are not in progress.
@@ -485,8 +503,19 @@ internal class PluginManager : IInternalDisposableService
         // Add installed plugins. These are expected to be in a specific format so we can look for exactly that.
         foreach (var pluginDir in this.pluginDirectory.GetDirectories())
         {
+            DirectoryInfo[] versionDirs;
+            try
+            {
+                versionDirs = pluginDir.GetDirectories();
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Could not list versions for plugin: {Name}", pluginDir.Name);
+                continue;
+            }
+
             var versionsDefs = new List<PluginDef>();
-            foreach (var versionDir in pluginDir.GetDirectories())
+            foreach (var versionDir in versionDirs)
             {
                 try
                 {
@@ -596,6 +625,11 @@ internal class PluginManager : IInternalDisposableService
             pluginDefs.InsertRange(0, devPluginDefs);
         }
 
+        using (this.pluginListLock.EnterScope())
+            this.pendingBootPluginsList.AddRange(pluginDefs);
+
+        this.BootPluginsKnown = true;
+
         async Task LoadPluginOnBoot(string logPrefix, PluginDef pluginDef, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -617,6 +651,11 @@ internal class PluginManager : IInternalDisposableService
                 catch (Exception ex)
                 {
                     Log.Error(ex, "{0}: During boot plugin load, an unexpected error occurred", logPrefix);
+                }
+                finally
+                {
+                    using (this.pluginListLock.EnterScope())
+                        this.pendingBootPluginsList.RemoveAll(x => x.DllFile == pluginDef.DllFile);
                 }
             }
         }
@@ -662,11 +701,25 @@ internal class PluginManager : IInternalDisposableService
 
         var tokenSource = new CancellationTokenSource(TimeSpan.FromMinutes(5));
 
+        async Task WaitForLoadTasks()
+        {
+            try
+            {
+                Log.Verbose("Now waiting for {NumTasks} async load tasks", loadTasks.Count);
+                await Task.WhenAll(loadTasks).WaitAsync(tokenSource.Token).ConfigureAwait(false);
+                Log.Information("Loaded plugins on boot");
+            }
+            catch (Exception e)
+            {
+                Log.Error(e, "Failed to load at least one plugin");
+            }
+        }
+
         // Load plugins that can be loaded anytime
         await LoadPluginsSync(
             "AnytimeSync",
             syncPlugins.Where(def => def.Manifest?.LoadRequiredState == 2),
-            tokenSource.Token);
+            tokenSource.Token).WaitAsync(tokenSource.Token);
         loadTasks.Add(LoadPluginsAsync(
                           "AnytimeAsync",
                           asyncPlugins.Where(def => def.Manifest?.LoadRequiredState == 2),
@@ -685,7 +738,7 @@ internal class PluginManager : IInternalDisposableService
                         "FrameworkTickSync",
                         syncPlugins.Where(def => def.Manifest?.LoadRequiredState == 1),
                         tokenSource.Token),
-                    cancellationToken: tokenSource.Token).ConfigureAwait(false);
+                    cancellationToken: tokenSource.Token).WaitAsync(tokenSource.Token).ConfigureAwait(false);
                 Log.Verbose("Loaded FrameworkTickSync plugins (LoadRequiredState == 1)");
 
                 loadTasks.Add(LoadPluginsAsync(
@@ -702,7 +755,7 @@ internal class PluginManager : IInternalDisposableService
                         "DrawAvailableSync",
                         syncPlugins.Where(def => def.Manifest?.LoadRequiredState is 0 or null),
                         tokenSource.Token),
-                    cancellationToken: tokenSource.Token);
+                    cancellationToken: tokenSource.Token).WaitAsync(tokenSource.Token);
                 Log.Verbose("Loaded DrawAvailableSync plugins (LoadRequiredState == 0 or null)");
 
                 loadTasks.Add(LoadPluginsAsync(
@@ -712,20 +765,10 @@ internal class PluginManager : IInternalDisposableService
                 Log.Verbose("Kicked off DrawAvailableAsync plugins (LoadRequiredState == 0 or null)");
 
                 // Save signatures when all plugins are done loading, successful or not.
-                try
-                {
-                    Log.Verbose("Now waiting for {NumTasks} async load tasks", loadTasks.Count);
-                    await Task.WhenAll(loadTasks).ConfigureAwait(false);
-                    Log.Information("Loaded plugins on boot");
-                }
-                catch (Exception e)
-                {
-                    Log.Error(e, "Failed to load at least one plugin");
-                }
+                await WaitForLoadTasks();
 
                 var sigScanner = await Service<TargetSigScanner>.GetAsync().ConfigureAwait(false);
-                this.PluginsReady = true;
-                this.NotifyInstalledPluginsChanged();
+                await this.FinishBootLoadAsync();
                 sigScanner.Save();
 
                 try
@@ -736,23 +779,21 @@ internal class PluginManager : IInternalDisposableService
                 {
                     Log.Error(ex, "Plugin and profile validation failed!");
                 }
-
-                this.StartupLoadTracking = null;
-            }, tokenSource.Token).ContinueWith(t =>
+            }).ContinueWith(async t =>
             {
+                if (t.IsCompletedSuccessfully)
+                {
+                    Log.Verbose("Finished async boot load");
+                    return;
+                }
+
                 if (t.IsFaulted)
-                {
                     Log.Error(t.Exception, "Failed to load FrameworkTickAsync/DrawAvailableAsync plugins");
-                    return;
-                }
-
-                if (t.IsCanceled)
-                {
+                else
                     Log.Error("Loading FrameworkTickAsync/DrawAvailableAsync plugins was canceled");
-                    return;
-                }
 
-                Log.Verbose("Finished async boot load");
+                await WaitForLoadTasks();
+                await this.FinishBootLoadAsync();
             });
     }
 
@@ -1046,6 +1087,13 @@ internal class PluginManager : IInternalDisposableService
 
         if (!dryRun)
         {
+            if (plugin.State is PluginState.Loading or PluginState.Unloading)
+            {
+                Log.Error("Can't update {Name} while it is loading or unloading", plugin.Manifest.Name);
+                updateStatus.Status = PluginUpdateStatus.StatusKind.Busy;
+                return updateStatus;
+            }
+
             // Download the update before unloading
             Stream updateStream;
             try
@@ -1375,6 +1423,7 @@ internal class PluginManager : IInternalDisposableService
             {
                 // Only remove entries from the default profile that are NOT currently tied to an active LocalPlugin
                 var guidsToRemove = this.profileManager.DefaultProfile.Plugins
+                                        .Where(_ => this.PluginsReady)
                                         .Where(x => this.InstalledPlugins.All(y => y.EffectiveWorkingPluginId != x.WorkingPluginId))
                                         .Select(x => x.WorkingPluginId)
                                         .ToArray();
@@ -1549,8 +1598,11 @@ internal class PluginManager : IInternalDisposableService
         var installedIds = this.InstalledPlugins.Select(x => x.EffectiveWorkingPluginId).ToHashSet();
 
         // GC plugins which we don't have anymore
-        foreach (var id in changelogs.Keys.Where(x => !installedIds.Contains(x)))
-            changelogs.TryRemove(id, out _);
+        if (this.PluginsReady)
+        {
+            foreach (var id in changelogs.Keys.Where(x => !installedIds.Contains(x)))
+                changelogs.TryRemove(id, out _);
+        }
 
         if (!changelog.IsNullOrWhitespace())
             changelogs[plugin.EffectiveWorkingPluginId] = new InstalledPluginChangelog(plugin.EffectiveVersion, changelog);
@@ -1784,6 +1836,51 @@ internal class PluginManager : IInternalDisposableService
         return plugin;
     }
 
+    /// <summary>
+    /// Mark the boot load as finished. If there is any plugin that failed we add it anyway, so that it shows up for people
+    /// to mess around with in the installer.
+    /// </summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task FinishBootLoadAsync()
+    {
+        if (this.PluginsReady)
+            return;
+
+        List<PluginDef> unfinished;
+        List<PluginDef> skipped;
+        using (this.pluginListLock.EnterScope())
+        {
+            unfinished = this.pendingBootPluginsList.ToList();
+            skipped = unfinished
+                      .Where(def => def.DevPluginLocation == null)
+                      .Where(def => this.installedPluginsList.All(plugin => plugin.DllFile.FullName != def.DllFile.FullName))
+                      .ToList();
+        }
+
+        if (unfinished.Count > 0)
+            Log.Error("Boot load did not finish for: {Names}", string.Join(", ", unfinished.Select(def => def.Manifest.InternalName)));
+
+        foreach (var def in skipped)
+        {
+            try
+            {
+                await this.LoadPluginAsync(def.DllFile, def.Manifest, PluginLoadReason.Boot, isBoot: true, doNotLoad: true);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Could not add skipped plugin {Name}", def.Manifest.InternalName);
+            }
+        }
+
+        using (this.pluginListLock.EnterScope())
+            this.pendingBootPluginsList.Clear();
+
+        this.StartupLoadTracking = null;
+        this.BootPluginsKnown = true;
+        this.PluginsReady = true;
+        this.NotifyInstalledPluginsChanged();
+    }
+
     private void DetectAvailablePluginUpdates()
     {
         Log.Debug("Starting plugin update check...");
@@ -1929,16 +2026,20 @@ internal class PluginManager : IInternalDisposableService
 
             using (Timings.Start("PM Load Sync Plugins"))
             {
-                var loadAllPlugins = Task.Run(this.LoadAllPlugins)
-                                         .ContinueWith(t =>
-                                         {
-                                             if (t.IsFaulted)
-                                             {
-                                                 Log.Error(t.Exception, "Error in LoadAllPlugins()");
-                                             }
+                var loadAllPlugins = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await this.LoadAllPlugins();
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.Error(ex, "Error in LoadAllPlugins()");
+                        await this.FinishBootLoadAsync();
+                    }
 
-                                             _ = Task.Run(Troubleshooting.LogTroubleshooting);
-                                         });
+                    _ = Task.Run(Troubleshooting.LogTroubleshooting);
+                });
 
                 // We wait for all blocking services and tasks to finish before kicking off the main thread in any mode.
                 // This means that we don't want to block here if this stupid thing isn't enabled.
@@ -1954,6 +2055,7 @@ internal class PluginManager : IInternalDisposableService
         catch (Exception ex)
         {
             Log.Error(ex, "Plugin load failed");
+            _ = this.FinishBootLoadAsync();
         }
     }
 

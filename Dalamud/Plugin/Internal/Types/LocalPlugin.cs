@@ -223,8 +223,10 @@ internal class LocalPlugin : IAsyncDisposable
     /// profile want states are applied.
     /// Plugins whose last load attempt faulted are excluded here so that automatic load paths don't retry
     /// over and over. User can still reload/retry explicitly through the installer's enable toggle.
+    /// Plugins that are already loading are excluded as well.
     /// </summary>
     public bool ApplicableForAutomaticLoads => !this.IsBanned && !this.IsDecommissioned && !this.IsOrphaned && !this.IsOutdated
+                                     && this.State != PluginState.Loading
                                      && !(!this.IsDev && this.State is PluginState.UnloadError or PluginState.LoadError)
                                      && this.CheckPolicy();
 
