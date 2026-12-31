@@ -62,6 +62,7 @@ internal class PluginManager : IInternalDisposableService
     private readonly List<RemotePluginManifest> availablePluginsList = [];
     private readonly List<AvailablePluginUpdate> updatablePluginsList = [];
     private readonly List<PluginDef> pendingBootPluginsList = [];
+    private readonly TaskCompletionSource bootLoadFinished = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private readonly Task<DalamudLinkPayload> openInstallerWindowPluginChangelogsLink;
 
@@ -242,7 +243,7 @@ internal class PluginManager : IInternalDisposableService
     /// <summary>
     /// Gets a value indicating whether plugins are not still loading from boot.
     /// </summary>
-    public bool PluginsReady { get; private set; }
+    public bool BootPluginsReady { get; private set; }
 
     /// <summary>
     /// Gets a value indicating whether <see cref="PendingBootPlugins"/> has been populated.
@@ -483,6 +484,12 @@ internal class PluginManager : IInternalDisposableService
     /// <returns>Task that will resolve once all repos are reloaded, or a completed task if no reload operation is in progress.</returns>
     public Task WaitForReposAsync() =>
         this.repoRefreshTask ?? throw new Exception("Repo refresh task was never set.");
+
+    /// <summary>
+    /// Wait for all plugins to finish loading from boot.
+    /// </summary>
+    /// <returns>Task that will resolve once <see cref="BootPluginsReady"/> is set.</returns>
+    public Task WaitForBootLoadAsync() => this.bootLoadFinished.Task;
 
     /// <summary>
     /// Load all plugins, sorted by priority. Any plugins with no explicit definition file or a negative priority
@@ -1423,7 +1430,7 @@ internal class PluginManager : IInternalDisposableService
             {
                 // Only remove entries from the default profile that are NOT currently tied to an active LocalPlugin
                 var guidsToRemove = this.profileManager.DefaultProfile.Plugins
-                                        .Where(_ => this.PluginsReady)
+                                        .Where(_ => this.BootPluginsReady)
                                         .Where(x => this.InstalledPlugins.All(y => y.EffectiveWorkingPluginId != x.WorkingPluginId))
                                         .Select(x => x.WorkingPluginId)
                                         .ToArray();
@@ -1598,7 +1605,7 @@ internal class PluginManager : IInternalDisposableService
         var installedIds = this.InstalledPlugins.Select(x => x.EffectiveWorkingPluginId).ToHashSet();
 
         // GC plugins which we don't have anymore
-        if (this.PluginsReady)
+        if (this.BootPluginsReady)
         {
             foreach (var id in changelogs.Keys.Where(x => !installedIds.Contains(x)))
                 changelogs.TryRemove(id, out _);
@@ -1843,7 +1850,7 @@ internal class PluginManager : IInternalDisposableService
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     private async Task FinishBootLoadAsync()
     {
-        if (this.PluginsReady)
+        if (this.BootPluginsReady)
             return;
 
         List<PluginDef> unfinished;
@@ -1877,7 +1884,8 @@ internal class PluginManager : IInternalDisposableService
 
         this.StartupLoadTracking = null;
         this.BootPluginsKnown = true;
-        this.PluginsReady = true;
+        this.BootPluginsReady = true;
+        this.bootLoadFinished.TrySetResult();
         this.NotifyInstalledPluginsChanged();
     }
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -52,6 +53,8 @@ internal class PluginInstallerWindow : Window, IDisposable
     private readonly PluginCategoryManager categoryManager = new();
 
     private readonly HashSet<string> openPluginCollapsibles = [];
+
+    private readonly ConcurrentDictionary<Guid, PluginToggleKind> runningToggles = [];
 
     private readonly DateTime timeLoaded;
 
@@ -142,9 +145,6 @@ internal class PluginInstallerWindow : Window, IDisposable
     private OperationStatus installStatus = OperationStatus.Idle;
     private OperationStatus updateStatus = OperationStatus.Idle;
 
-    private OperationStatus enableDisableStatus = OperationStatus.Idle;
-    private Guid enableDisableWorkingPluginId = Guid.Empty;
-
     private LoadingIndicatorKind loadingIndicatorKind = LoadingIndicatorKind.Unknown;
 
     private string currentlyHoveredPlugin = string.Empty;
@@ -178,7 +178,7 @@ internal class PluginInstallerWindow : Window, IDisposable
             var pluginManager = pluginManagerTask.Result;
 
             // For debugging
-            if (pluginManager.PluginsReady)
+            if (pluginManager.BootPluginsReady)
                 this.OnInstalledPluginsChanged();
 
             this.dalamudChangelogManager = new(pluginManager);
@@ -207,12 +207,16 @@ internal class PluginInstallerWindow : Window, IDisposable
     private enum LoadingIndicatorKind
     {
         Unknown,
-        EnablingSingle,
-        DisablingSingle,
         UpdatingSingle,
         UpdatingAll,
         Installing,
         ProfilesLoading,
+    }
+
+    private enum PluginToggleKind
+    {
+        Enabling,
+        Disabling,
     }
 
     private enum PluginSortKind
@@ -254,15 +258,14 @@ internal class PluginInstallerWindow : Window, IDisposable
     }
 
     private bool AnyOperationInProgress => this.installStatus == OperationStatus.InProgress ||
-                                           this.updateStatus == OperationStatus.InProgress ||
-                                           this.enableDisableStatus == OperationStatus.InProgress;
+                                           this.updateStatus == OperationStatus.InProgress;
 
     /// <summary>
     /// Add a tooltip if boot plugins aren't ready (for the few cases we have left where that matters at all).
     /// </summary>
     public static void DrawBootTooltip()
     {
-        if (!Service<PluginManager>.Get().PluginsReady)
+        if (!Service<PluginManager>.Get().BootPluginsReady)
             DrawDisabledTooltip(Locs.PluginButtonToolTip_WaitingForBoot);
     }
 
@@ -657,12 +660,6 @@ internal class PluginInstallerWindow : Window, IDisposable
                 case LoadingIndicatorKind.Unknown:
                     ImGuiHelpers.CenteredText(Locs.LoadingIndicator_Unknown);
                     break;
-                case LoadingIndicatorKind.EnablingSingle:
-                    ImGuiHelpers.CenteredText(Locs.LoadingIndicator_EnablingSingle);
-                    break;
-                case LoadingIndicatorKind.DisablingSingle:
-                    ImGuiHelpers.CenteredText(Locs.LoadingIndicator_DisablingSingle);
-                    break;
                 case LoadingIndicatorKind.UpdatingSingle:
                     ImGuiHelpers.CenteredText(Locs.LoadingIndicator_UpdatingSingle);
                     break;
@@ -935,15 +932,19 @@ internal class PluginInstallerWindow : Window, IDisposable
         var pluginManager = Service<PluginManager>.Get();
         var notifications = Service<NotificationManager>.Get();
 
-        var ready = pluginManager.PluginsReady && pluginManager.ReposReady;
+        var ready = pluginManager.BootPluginsReady && pluginManager.ReposReady;
 
         if (pluginManager.SafeMode)
         {
             ImGuiComponents.DisabledButton(Locs.FooterButton_UpdateSafeMode);
         }
-        else if (!ready || this.updateStatus == OperationStatus.InProgress || this.installStatus == OperationStatus.InProgress)
+        else if (!ready || this.AnyOperationInProgress || !this.runningToggles.IsEmpty)
         {
             ImGuiComponents.DisabledButton(Locs.FooterButton_UpdatePlugins);
+
+            if (!this.runningToggles.IsEmpty)
+                DrawDisabledTooltip(Locs.PluginButtonToolTip_WaitingForToggle);
+
             DrawBootTooltip();
         }
         else if (this.updateStatus == OperationStatus.Complete)
@@ -1337,7 +1338,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
             if (this.dalamudChangelogManager != null &&
                 this.dalamudChangelogRefreshTask == null &&
-                Service<PluginManager>.Get().PluginsReady)
+                Service<PluginManager>.Get().BootPluginsReady)
             {
                 this.dalamudChangelogRefreshTaskCts = new CancellationTokenSource();
                 this.dalamudChangelogRefreshTask =
@@ -1494,7 +1495,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         const float padding = 5;
 
         var pluginManager = Service<PluginManager>.Get();
-        if (pluginManager.PluginsReady && pluginManager.ReposReady)
+        if (pluginManager.BootPluginsReady && pluginManager.ReposReady)
             return;
 
         ImGuiHelpers.ScaledDummy(padding);
@@ -1502,7 +1503,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         using (ImRaii.PushFont(InterfaceManager.IconFont))
             ImGuiHelpers.CenteredText(FontAwesomeIcon.HourglassHalf.ToIconString());
 
-        if (!pluginManager.PluginsReady)
+        if (!pluginManager.BootPluginsReady)
         {
             var pendingNames = this.pendingBootPlugins.Select(def => def.Manifest.Name ?? def.DllFile.Name).ToArray();
             DrawBannerSection(Locs.LoadingIndicator_ManagerLoadingPluginsTitle, pendingNames);
@@ -2777,8 +2778,10 @@ internal class PluginInstallerWindow : Window, IDisposable
     private bool IsBootPending(LocalPlugin plugin)
         => this.pendingBootPlugins.Any(def => def.DllFile.FullName == plugin.DllFile.FullName);
 
-    private bool IsStillLoading(LocalPlugin plugin)
-        => plugin.State == PluginState.Loading || this.IsBootPending(plugin);
+    private bool IsPluginBusy(LocalPlugin plugin)
+        => plugin.State is PluginState.Loading or PluginState.Unloading ||
+           this.runningToggles.ContainsKey(plugin.EffectiveWorkingPluginId) ||
+           this.IsBootPending(plugin);
 
     private void DrawAvailablePlugin(RemotePluginManifest manifest, string entryId)
     {
@@ -3444,14 +3447,14 @@ internal class PluginInstallerWindow : Window, IDisposable
 
             ImGui.Separator();
 
-            var isStillLoading = this.IsStillLoading(plugin);
+            var isPluginBusy = this.IsPluginBusy(plugin);
 
             bool wantDeleteConfig;
-            using (ImRaii.Disabled(isStillLoading))
+            using (ImRaii.Disabled(isPluginBusy))
                 wantDeleteConfig = ImGui.MenuItem(Locs.PluginContext_DeletePluginConfigReload);
 
-            if (isStillLoading)
-                DrawDisabledTooltip(Locs.PluginButtonToolTip_StillLoading);
+            if (isPluginBusy)
+                DrawDisabledTooltip(Locs.PluginButtonToolTip_Busy);
 
             if (wantDeleteConfig)
             {
@@ -3508,11 +3511,10 @@ internal class PluginInstallerWindow : Window, IDisposable
         // Now handled by the first case below
         // disabled = disabled || plugin.State == PluginState.LoadError || plugin.State == PluginState.DependencyResolutionFailed;
 
-        var isBlockedByLoad = !disabled && this.IsStillLoading(plugin);
-        disabled = disabled || isBlockedByLoad;
-
         // Disable everything if we're loading plugins
-        disabled = disabled || plugin.State == PluginState.Loading || plugin.State == PluginState.Unloading;
+        var isPluginBusy = this.IsPluginBusy(plugin);
+        var isBlockedByLoad = !disabled && isPluginBusy;
+        disabled = disabled || isPluginBusy;
 
         // Disable everything if we're applying profiles
         disabled = disabled || profileManager.IsBusy;
@@ -3592,9 +3594,10 @@ internal class PluginInstallerWindow : Window, IDisposable
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip(Locs.PluginButtonToolTip_LoadUnloadFailed);
         }
-        else if (this.enableDisableStatus == OperationStatus.InProgress && this.enableDisableWorkingPluginId == plugin.EffectiveWorkingPluginId)
+        else if (this.runningToggles.TryGetValue(plugin.EffectiveWorkingPluginId, out var runningToggle))
         {
-            ImGuiComponents.DisabledToggleButton(toggleId, this.loadingIndicatorKind == LoadingIndicatorKind.EnablingSingle);
+            ImGuiComponents.DisabledToggleButton(toggleId, runningToggle == PluginToggleKind.Enabling);
+            DrawDisabledTooltip(Locs.PluginButtonToolTip_Busy);
         }
         else if (disabled || inMultipleProfiles || inSingleNonDefaultProfileWhichIsDisabled || inSingleNonDefaultProfileWhichDoesNotWantActive || pluginManager.SafeMode)
         {
@@ -3603,7 +3606,7 @@ internal class PluginInstallerWindow : Window, IDisposable
             if (pluginManager.SafeMode && ImGui.IsItemHovered())
                 ImGui.SetTooltip(Locs.PluginButtonToolTip_SafeMode);
             else if (isBlockedByLoad)
-                DrawDisabledTooltip(Locs.PluginButtonToolTip_StillLoading);
+                DrawDisabledTooltip(Locs.PluginButtonToolTip_Busy);
             else if (inMultipleProfiles && ImGui.IsItemHovered())
                 ImGui.SetTooltip(Locs.PluginButtonToolTip_NeedsToBeInSingleProfile);
             else if (inSingleNonDefaultProfileWhichIsDisabled && ImGui.IsItemHovered())
@@ -3639,20 +3642,18 @@ internal class PluginInstallerWindow : Window, IDisposable
                 // There is probably a smarter way to handle this, but it's probably more code.
                 if (!isLoadedAndUnloadable)
                 {
-                    this.enableDisableStatus = OperationStatus.InProgress;
-                    this.loadingIndicatorKind = LoadingIndicatorKind.DisablingSingle;
-                    this.enableDisableWorkingPluginId = plugin.EffectiveWorkingPluginId;
+                    this.runningToggles[plugin.EffectiveWorkingPluginId] = PluginToggleKind.Disabling;
 
                     Task.Run(async () =>
                     {
-                        await plugin.UnloadAsync();
                         await applicableProfile.AddOrUpdateAsync(
                             plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, false);
+                        await plugin.UnloadAsync();
 
                         notifications.AddNotification(Locs.Notifications_PluginDisabled(plugin.Manifest.Name), Locs.Notifications_PluginDisabledTitle, NotificationType.Success);
                     }).ContinueWith(t =>
                     {
-                        this.enableDisableStatus = OperationStatus.Complete;
+                        this.runningToggles.TryRemove(plugin.EffectiveWorkingPluginId, out _);
                         this.DisplayErrorContinuation(t, Locs.ErrorModal_UnloadFail(plugin.Name));
                     });
                 }
@@ -3660,21 +3661,28 @@ internal class PluginInstallerWindow : Window, IDisposable
                 {
                     async Task Enabler()
                     {
-                        this.enableDisableStatus = OperationStatus.InProgress;
-                        this.loadingIndicatorKind = LoadingIndicatorKind.EnablingSingle;
-                        this.enableDisableWorkingPluginId = plugin.EffectiveWorkingPluginId;
-
                         await applicableProfile.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, true, false);
                         await plugin.LoadAsync(PluginLoadReason.Installer);
+
+                        if (!plugin.IsWantedByAnyProfile)
+                        {
+                            await plugin.UnloadAsync();
+                            return;
+                        }
 
                         notifications.AddNotification(Locs.Notifications_PluginEnabled(plugin.Manifest.Name), Locs.Notifications_PluginEnabledTitle, NotificationType.Success);
                     }
 
-                    var continuation = (Task t) =>
+                    void StartEnabling()
                     {
-                        this.enableDisableStatus = OperationStatus.Complete;
-                        this.DisplayErrorContinuation(t, Locs.ErrorModal_LoadFail(plugin.Name));
-                    };
+                        this.runningToggles[plugin.EffectiveWorkingPluginId] = PluginToggleKind.Enabling;
+
+                        Task.Run(Enabler).ContinueWith(t =>
+                        {
+                            this.runningToggles.TryRemove(plugin.EffectiveWorkingPluginId, out _);
+                            this.DisplayErrorContinuation(t, Locs.ErrorModal_LoadFail(plugin.Name));
+                        });
+                    }
 
                     if (availableUpdate != default && !availableUpdate.InstalledPlugin.IsDev)
                     {
@@ -3690,13 +3698,13 @@ internal class PluginInstallerWindow : Window, IDisposable
                             }
                             else
                             {
-                                _ = Task.Run(Enabler).ContinueWith(continuation);
+                                StartEnabling();
                             }
                         });
                     }
                     else
                     {
-                        _ = Task.Run(Enabler).ContinueWith(continuation);
+                        StartEnabling();
                     }
                 }
             }
@@ -3719,13 +3727,16 @@ internal class PluginInstallerWindow : Window, IDisposable
         if (applicableForProfiles && config.ProfilesEnabled)
         {
             ImGui.SameLine();
-            using (ImRaii.Disabled(!pluginManager.PluginsReady))
+            using (ImRaii.Disabled(!pluginManager.BootPluginsReady || isPluginBusy))
             {
                 if (ImGuiComponents.IconButton(FontAwesomeIcon.Toolbox))
                 {
                     ImGui.OpenPopup(profileChooserPopupName);
                 }
             }
+
+            if (isPluginBusy)
+                DrawDisabledTooltip(Locs.PluginButtonToolTip_Busy);
 
             DrawBootTooltip();
 
@@ -3772,16 +3783,16 @@ internal class PluginInstallerWindow : Window, IDisposable
 
     private void DrawUpdateSinglePluginButton(AvailablePluginUpdate update)
     {
-        var isStillLoading = this.IsStillLoading(update.InstalledPlugin);
-        using var disabled = ImRaii.Disabled(isStillLoading);
+        var isPluginBusy = this.IsPluginBusy(update.InstalledPlugin);
+        using var disabled = ImRaii.Disabled(isPluginBusy);
 
         if (ImGuiComponents.IconButton(FontAwesomeIcon.Download))
         {
             Task.Run(() => this.UpdateSinglePlugin(update));
         }
 
-        if (isStillLoading)
-            DrawDisabledTooltip(Locs.PluginButtonToolTip_StillLoading);
+        if (isPluginBusy)
+            DrawDisabledTooltip(Locs.PluginButtonToolTip_Busy);
 
         if (ImGui.IsItemHovered())
         {
@@ -4046,15 +4057,15 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         var devNotDeletable = plugin.IsDev && plugin.State != PluginState.Unloaded && plugin.State != PluginState.DependencyResolutionFailed;
 
-        var isWaitingForBoot = this.IsBootPending(plugin) && plugin.State != PluginState.Loading;
+        var isBlockedByLoad = this.IsPluginBusy(plugin) && plugin.State != PluginState.Loading;
 
         ImGui.SameLine();
-        if (isWaitingForBoot)
+        if (isBlockedByLoad)
         {
             using (ImRaii.Disabled())
                 ImGuiComponents.IconButton(FontAwesomeIcon.TrashAlt);
 
-            DrawDisabledTooltip(Locs.PluginButtonToolTip_StillLoading);
+            DrawDisabledTooltip(Locs.PluginButtonToolTip_Busy);
         }
         else if (plugin.State == PluginState.Loaded || devNotDeletable)
         {
@@ -4608,10 +4619,6 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         public static string LoadingIndicator_Unknown => Loc.Localize("InstallerLoadingIndicatorUnknown", "Doing something, not sure what!");
 
-        public static string LoadingIndicator_EnablingSingle => Loc.Localize("InstallerLoadingIndicatorEnablingSingle", "Enabling plugin...");
-
-        public static string LoadingIndicator_DisablingSingle => Loc.Localize("InstallerLoadingIndicatorDisablingSingle", "Disabling plugin...");
-
         public static string LoadingIndicator_UpdatingSingle => Loc.Localize("InstallerLoadingIndicatorUpdatingSingle", "Updating plugin...");
 
         public static string LoadingIndicator_UpdatingAll => Loc.Localize("InstallerLoadingIndicatorUpdatingAll", "Updating plugins...");
@@ -4859,6 +4866,10 @@ internal class PluginInstallerWindow : Window, IDisposable
         public static string PluginButtonToolTip_WaitingForBoot => Loc.Localize("InstallerButtonWaitingForBootTooltip", "Please wait until all plugins have finished loading.");
 
         public static string PluginButtonToolTip_StillLoading => Loc.Localize("InstallerButtonStillLoadingTooltip", "This plugin is still loading.");
+
+        public static string PluginButtonToolTip_Busy => Loc.Localize("InstallerButtonBusyTooltip", "This plugin is still loading or unloading.");
+
+        public static string PluginButtonToolTip_WaitingForToggle => Loc.Localize("InstallerButtonWaitingForToggleTooltip", "Please wait until all plugins have been enabled or disabled.");
 
         public static string PluginButtonToolTip_SingleProfileDisabled(string name) => Loc.Localize("InstallerSingleProfileDisabled", "The collection '{0}' which contains this plugin is disabled.\nPlease enable it in the collections manager to toggle the plugin individually.").Format(name);
 

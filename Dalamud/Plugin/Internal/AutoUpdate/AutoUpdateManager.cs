@@ -500,7 +500,7 @@ internal class AutoUpdateManager : IServiceType
 
     private bool IsPluginManagerReady()
     {
-        return this.pluginManager.ReposReady && this.pluginManager.PluginsReady && !this.pluginManager.SafeMode;
+        return this.pluginManager.ReposReady && this.pluginManager.BootPluginsReady && !this.pluginManager.SafeMode;
     }
 
     private static class Locs

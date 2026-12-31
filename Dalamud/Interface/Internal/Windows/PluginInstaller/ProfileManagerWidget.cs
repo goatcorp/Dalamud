@@ -167,7 +167,7 @@ internal class ProfileManagerWidget
     {
         var didAny = false;
         var profman = Service<ProfileManager>.Get();
-        var pluginsReady = Service<PluginManager>.Get().PluginsReady;
+        var pluginsReady = Service<PluginManager>.Get().BootPluginsReady;
 
         if (ImGuiComponents.IconButton(FontAwesomeIcon.Plus))
             profman.AddNewProfile();
@@ -400,7 +400,7 @@ internal class ProfileManagerWidget
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(Locs.CopyToClipboardHint);
 
-        using var bootDisabled = ImRaii.Disabled(!pm.PluginsReady);
+        using var bootDisabled = ImRaii.Disabled(!pm.BootPluginsReady);
 
         ImGui.SameLine();
         ImGuiHelpers.ScaledDummy(5);

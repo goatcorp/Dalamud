@@ -126,8 +126,14 @@ internal class Profile
     /// <summary>
     /// Gets all plugins declared in this profile.
     /// </summary>
-    public IEnumerable<ProfilePluginEntry> Plugins =>
-        this.modelV1.Plugins.Select(x => new ProfilePluginEntry(x.InternalName, x.WorkingPluginId, x.IsEnabled));
+    public IEnumerable<ProfilePluginEntry> Plugins
+    {
+        get
+        {
+            using (this.profileLock.EnterScope())
+                return this.modelV1.Plugins.Select(x => new ProfilePluginEntry(x.InternalName, x.WorkingPluginId, x.IsEnabled)).ToList();
+        }
+    }
 
     /// <summary>
     /// Gets this profile's underlying model.
