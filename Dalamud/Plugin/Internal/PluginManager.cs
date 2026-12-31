@@ -443,7 +443,8 @@ internal class PluginManager : IInternalDisposableService
                            .Select(repo => new PluginRepository(this.happyHttpClient, repo.Url, repo.IsEnabled)));
 
         this.Repos = repos;
-        await this.ReloadAllReposAsync();
+        this.repoRefreshTask = this.ReloadAllReposAfterAsync(this.repoRefreshTask);
+        await this.repoRefreshTask;
     }
 
     /// <summary>
@@ -1629,10 +1630,11 @@ internal class PluginManager : IInternalDisposableService
             }
 
             this.installedPluginsList.Add(plugin);
-            this.NotifyInstalledPluginsChanged();
 
             Log.Verbose("Added plugin {Name} v{Version} to loaded plugins list", manifest.InternalName, manifest.AssemblyVersion);
         }
+
+        this.NotifyInstalledPluginsChanged();
 
         // Dispose old plugin instance
         await (pluginToReplace?.DisposeAsync() ?? ValueTask.CompletedTask);
@@ -1832,6 +1834,19 @@ internal class PluginManager : IInternalDisposableService
     }
 
     /// <summary>
+    /// Reload all repos once a previous refresh has finished.
+    /// </summary>
+    /// <param name="previousRefresh">The refresh to wait for before starting the new one.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task ReloadAllReposAfterAsync(Task? previousRefresh)
+    {
+        if (previousRefresh != null)
+            await previousRefresh;
+
+        await this.ReloadAllReposInternalAsync();
+    }
+
+    /// <summary>
     /// Reload the PluginMaster for each repo, filter, and event that the list has updated.
     /// </summary>
     /// <param name="notify">Whether to notify that available plugins have changed afterward.</param>
@@ -1845,11 +1860,13 @@ internal class PluginManager : IInternalDisposableService
             Debug.Assert(!this.Repos.First().IsThirdParty, "First repository should be main repository");
             await this.Repos.First().ReloadAsync(); // Load official repo first
 
-            await Task.WhenAll(this.Repos.Skip(1).Select(repo => repo.ReloadAsync()));
-
-            Log.Information("Repos reloaded, now refiltering...");
-
+            var thirdPartyReloads = this.Repos.Skip(1).Select(repo => repo.ReloadAsync()).ToArray();
             this.RefilterAvailablePlugins(notify);
+
+            await foreach (var reload in Task.WhenEach(thirdPartyReloads))
+                this.RefilterAvailablePlugins(notify);
+
+            Log.Information("Repos reloaded");
         }
         catch (Exception ex)
         {
@@ -1863,13 +1880,14 @@ internal class PluginManager : IInternalDisposableService
     /// <param name="notify">Whether to notify that available plugins have changed afterwards.</param>
     private void RefilterAvailablePlugins(bool notify = true)
     {
-        using var scope = this.pluginListLock.EnterScope();
-
-        this.availablePluginsList.Clear();
-        this.availablePluginsList.AddRange(this.Repos
-                                                .SelectMany(repo => repo.PluginMaster)
-                                                .Where(this.IsManifestEligible)
-                                                .Where(IsManifestVisible));
+        using (this.pluginListLock.EnterScope())
+        {
+            this.availablePluginsList.Clear();
+            this.availablePluginsList.AddRange(this.Repos
+                                                    .SelectMany(repo => repo.PluginMaster ?? Enumerable.Empty<RemotePluginManifest>())
+                                                    .Where(this.IsManifestEligible)
+                                                    .Where(IsManifestVisible));
+        }
 
         if (notify)
         {

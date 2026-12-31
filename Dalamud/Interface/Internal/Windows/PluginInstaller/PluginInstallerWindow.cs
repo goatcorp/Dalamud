@@ -51,7 +51,7 @@ internal class PluginInstallerWindow : Window, IDisposable
     private readonly PluginImageCache imageCache;
     private readonly PluginCategoryManager categoryManager = new();
 
-    private readonly List<int> openPluginCollapsibles = [];
+    private readonly HashSet<string> openPluginCollapsibles = [];
 
     private readonly DateTime timeLoaded;
 
@@ -116,11 +116,15 @@ internal class PluginInstallerWindow : Window, IDisposable
 
     [SuppressMessage("StyleCop.CSharp.OrderingRules", "SA1201:Elements should appear in the correct order", Justification = "Makes sense like this")]
     private List<RemotePluginManifest> pluginListAvailable = [];
-    private List<RemotePluginManifest> pluginListAvailableLastResort = [];
     private List<LocalPlugin> pluginListInstalled = [];
     private List<AvailablePluginUpdate> pluginListUpdatable = [];
     private bool hasDevPlugins = false;
     private bool hasHiddenPlugins = false;
+
+    private ScrollAnchor? scrollAnchor;
+    private ScrollAnchor? scrollAnchorToRestore;
+    private bool wantRestoreScrollAnchor = false;
+    private float repoBannerHeight;
 
     private string searchText = string.Empty;
     private bool isSearchTextPrefilled = false;
@@ -503,6 +507,52 @@ internal class PluginInstallerWindow : Window, IDisposable
         }
     }
 
+    private static void DrawRepoLoadingBanner()
+    {
+        const float padding = 5;
+
+        var pluginManager = Service<PluginManager>.Get();
+        if (pluginManager.ReposReady)
+            return;
+
+        var pendingUrls = pluginManager.Repos
+                                       .Where(repo => repo.State is PluginRepositoryState.Unknown or PluginRepositoryState.InProgress)
+                                       .Select(repo => repo.PluginMasterUrl)
+                                       .ToArray();
+
+        ImGuiHelpers.ScaledDummy(padding);
+
+        using (ImRaii.PushFont(InterfaceManager.IconFont))
+            ImGuiHelpers.CenteredText(FontAwesomeIcon.HourglassHalf.ToIconString());
+
+        ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingRepositoriesTitle);
+
+        var pendingText = pendingUrls.Length > 1
+                              ? $"{pendingUrls[0]} (+{pendingUrls.Length - 1})"
+                              : pendingUrls.FirstOrDefault(" ");
+
+        using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudGrey))
+            ImGuiHelpers.CenteredText(pendingText);
+
+        if (pendingUrls.Length > 0 && ImGui.IsItemHovered())
+            ImGui.SetTooltip(string.Join("\n", pendingUrls));
+
+        ImGuiHelpers.ScaledDummy(padding);
+    }
+
+    private static string GetEntryId(LocalPlugin plugin)
+    {
+        if (plugin.IsDev)
+            return plugin.EffectiveWorkingPluginId.ToString();
+
+        return GetEntryId(plugin.InternalName, plugin.IsThirdParty ? plugin.Manifest.InstalledFromUrl : PluginRepository.MainRepoUrl);
+    }
+
+    private static string GetEntryId(RemotePluginManifest manifest)
+        => GetEntryId(manifest.InternalName, manifest.SourceRepo.PluginMasterUrl);
+
+    private static string GetEntryId(string internalName, string repoUrl) => $"{internalName}@{repoUrl}";
+
     private static bool ShouldRenderAsTestingExclusive(RemotePluginManifest? manifest)
     {
         if (manifest == null)
@@ -517,7 +567,6 @@ internal class PluginInstallerWindow : Window, IDisposable
     /// </summary>
     private void ClearSearch()
     {
-        var prevSearchText = this.searchText;
         this.searchText = string.Empty;
 
         if (this.adaptiveSort || this.sortKind == PluginSortKind.SearchScore)
@@ -528,7 +577,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         this.ResortPlugins();
 
-        this.UpdateCategoriesOnSearchChange(prevSearchText);
+        this.UpdateCategoriesOnSearchChange();
     }
 
     private void SetOpenPage(PluginInstallerOpenKind kind)
@@ -575,8 +624,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         var pluginManager = Service<PluginManager>.Get();
         var profileManager = Service<ProfileManager>.Get();
 
-        var isWaitingManager = !pluginManager.PluginsReady ||
-                               !pluginManager.ReposReady;
+        var isWaitingManager = !pluginManager.PluginsReady;
         var isWaitingProfiles = profileManager.IsBusy;
 
         var isLoading = this.AnyOperationInProgress ||
@@ -630,32 +678,14 @@ internal class PluginInstallerWindow : Window, IDisposable
                     ImGuiHelpers.CenteredText(Locs.LoadingIndicator_Installing);
                     break;
                 case LoadingIndicatorKind.Manager:
-                    if (pluginManager.PluginsReady && !pluginManager.ReposReady)
-                    {
-                        ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingRepositoriesTitle);
-                        ImGuiHelpers.ScaledDummy(10);
+                    ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingPluginsTitle);
+                    ImGuiHelpers.ScaledDummy(10);
 
-                        DrawProgressBar(pluginManager.Repos, x => x.State != PluginRepositoryState.Success &&
-                                                                  x.State != PluginRepositoryState.Fail &&
-                                                                  x.IsEnabled,
-                                        x => x.IsEnabled,
-                                        x => ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingUrl.Format(x.PluginMasterUrl)));
-                    }
-                    else if (!pluginManager.PluginsReady && pluginManager.ReposReady)
-                    {
-                        ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingPluginsTitle);
-                        ImGuiHelpers.ScaledDummy(10);
-
-                        DrawProgressBar(pluginManager.InstalledPlugins, x => x.State == PluginState.Loading,
-                                        x => x.State is PluginState.Loaded or
-                                                 PluginState.LoadError or
-                                                 PluginState.Loading,
-                                        x => ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingPlugin.Format(x.Name)));
-                    }
-                    else
-                    {
-                        ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingBothTitle);
-                    }
+                    DrawProgressBar(pluginManager.InstalledPlugins, x => x.State == PluginState.Loading,
+                                    x => x.State is PluginState.Loaded or
+                                             PluginState.LoadError or
+                                             PluginState.Loading,
+                                    x => ImGuiHelpers.CenteredText(Locs.LoadingIndicator_ManagerLoadingPlugin.Format(x.Name)));
 
                     break;
                 case LoadingIndicatorKind.ProfilesLoading:
@@ -773,7 +803,6 @@ internal class PluginInstallerWindow : Window, IDisposable
         using (ImRaii.Disabled(isProfileManager))
         {
             var searchTextChanged = false;
-            var prevSearchText = this.searchText;
             ImGui.SetNextItemWidth(searchInputWidth);
             searchTextChanged |= ImGui.InputTextWithHint(
                 "###XlPluginInstaller_Search"u8,
@@ -813,7 +842,7 @@ internal class PluginInstallerWindow : Window, IDisposable
                     this.ResortPlugins();
                 }
 
-                this.UpdateCategoriesOnSearchChange(prevSearchText);
+                this.UpdateCategoriesOnSearchChange();
             }
         }
 
@@ -1488,8 +1517,50 @@ internal class PluginInstallerWindow : Window, IDisposable
         ImGuiHelpers.ScaledDummy(paddingAfter);
     }
 
+    private void BeginScrollTracking()
+    {
+        this.scrollAnchorToRestore = this.wantRestoreScrollAnchor ? this.scrollAnchor : null;
+        this.wantRestoreScrollAnchor = false;
+        this.scrollAnchor = null;
+    }
+
+    private void TrackScroll(string entryId, float entryTop)
+    {
+        var scroll = ImGui.GetScrollY();
+        var listingTop = this.repoBannerHeight + entryTop;
+
+        if (this.scrollAnchorToRestore is { } toRestore)
+        {
+            if (toRestore.EntryId != entryId)
+                return;
+
+            if (toRestore.ListingTop != listingTop)
+                ImGui.SetScrollY(scroll + listingTop - toRestore.ListingTop);
+
+            this.scrollAnchor = toRestore with { ListingTop = listingTop };
+            return;
+        }
+
+        var isVisible = ImGui.GetCursorPosY() > scroll && entryTop < scroll + ImGui.GetWindowHeight();
+        if (!isVisible)
+            return;
+
+        var isOpen = this.openPluginCollapsibles.Contains(entryId);
+        if (!isOpen && scroll <= 0)
+            return;
+
+        var hasOpenAnchor = this.scrollAnchor is { } anchor && this.openPluginCollapsibles.Contains(anchor.EntryId);
+        if (this.scrollAnchor == null || (isOpen && !hasOpenAnchor))
+            this.scrollAnchor = new ScrollAnchor(entryId, listingTop);
+    }
+
     private void DrawAvailablePluginList()
     {
+        if (this.pluginListAvailable.Count == 0 && !Service<PluginManager>.Get().ReposReady)
+            return;
+
+        this.BeginScrollTracking();
+
         var i = 0;
         foreach (var proxy in this.GatherProxies())
         {
@@ -1498,19 +1569,25 @@ internal class PluginInstallerWindow : Window, IDisposable
             if (applicableManifest == null)
                 throw new Exception("Could not determine manifest for available plugin");
 
+            var entryId = proxy.LocalPlugin != null ? GetEntryId(proxy.LocalPlugin) : GetEntryId(proxy.RemoteManifest);
+            var entryTop = ImGui.GetCursorPosY();
+
             ImGui.PushID($"{applicableManifest.InternalName}{applicableManifest.AssemblyVersion}");
 
             if (proxy.LocalPlugin != null)
             {
                 var update = this.pluginListUpdatable.FirstOrDefault(up => up.InstalledPlugin == proxy.LocalPlugin);
-                this.DrawInstalledPlugin(proxy.LocalPlugin, i++, proxy.RemoteManifest, update, true);
+                this.DrawInstalledPlugin(proxy.LocalPlugin, entryId, proxy.RemoteManifest, update, true);
             }
             else if (proxy.RemoteManifest != null)
             {
-                this.DrawAvailablePlugin(proxy.RemoteManifest, i++);
+                this.DrawAvailablePlugin(proxy.RemoteManifest, entryId);
             }
 
             ImGui.PopID();
+
+            this.TrackScroll(entryId, entryTop);
+            i++;
         }
 
         // Reset the category to "All" if we're on the "Hidden" category and there are no hidden plugins (we removed the last one)
@@ -1565,8 +1642,9 @@ internal class PluginInstallerWindow : Window, IDisposable
             return;
         }
 
+        this.BeginScrollTracking();
+
         var drewAny = false;
-        var i = 0;
         foreach (var plugin in filteredList)
         {
             if (filter == InstalledPluginListFilter.Testing && !manager.HasTestingOptIn(plugin.Manifest))
@@ -1604,7 +1682,11 @@ internal class PluginInstallerWindow : Window, IDisposable
                 continue;
             }
 
-            this.DrawInstalledPlugin(plugin, i++, remoteManifest, update, false);
+            var entryId = GetEntryId(plugin);
+            var entryTop = ImGui.GetCursorPosY();
+
+            this.DrawInstalledPlugin(plugin, entryId, remoteManifest, update, false);
+            this.TrackScroll(entryId, entryTop);
             drewAny = true;
         }
 
@@ -1663,6 +1745,18 @@ internal class PluginInstallerWindow : Window, IDisposable
                 }
 
                 ImGui.SameLine();
+
+                using var listingChild =
+                    ImRaii.Child("PluginListing"u8, new Vector2(-1, -1), false, ImGuiWindowFlags.NoBackground);
+                if (!listingChild)
+                    return;
+
+                var bannerTop = ImGui.GetCursorPosY();
+                DrawRepoLoadingBanner();
+
+                var bannerHeight = ImGui.GetCursorPosY() - bannerTop;
+                this.wantRestoreScrollAnchor |= bannerHeight != this.repoBannerHeight;
+                this.repoBannerHeight = bannerHeight;
 
                 using var scrollingChild =
                     ImRaii.Child("ScrollingPlugins"u8, new Vector2(-1, -1), false, ImGuiWindowFlags.NoBackground);
@@ -1814,6 +1908,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         {
             // reset opened list of collapsibles when switching between categories
             this.openPluginCollapsibles.Clear();
+            this.scrollAnchor = null;
 
             // do NOT reset dirty flag when Available group is selected, it will be handled by DrawAvailablePluginList()
             if (groupInfo.GroupKind != PluginCategoryManager.GroupKind.Available)
@@ -2194,7 +2289,7 @@ internal class PluginInstallerWindow : Window, IDisposable
     {
         var pluginManager = Service<PluginManager>.Get();
 
-        var ready = pluginManager.PluginsReady && pluginManager.ReposReady;
+        var ready = pluginManager.PluginsReady;
 
         if (!ready)
         {
@@ -2218,9 +2313,9 @@ internal class PluginInstallerWindow : Window, IDisposable
         return ready;
     }
 
-    private bool DrawPluginCollapsingHeader(string label, LocalPlugin? plugin, IPluginManifest manifest, PluginHeaderFlags flags, Action drawContextMenuAction, int index)
+    private bool DrawPluginCollapsingHeader(string label, LocalPlugin? plugin, IPluginManifest manifest, PluginHeaderFlags flags, Action drawContextMenuAction, string entryId)
     {
-        var isOpen = this.openPluginCollapsibles.Contains(index);
+        var isOpen = this.openPluginCollapsibles.Contains(entryId);
 
         var sectionSize = ImGuiHelpers.GlobalScale * 66;
 
@@ -2281,15 +2376,15 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         ImGui.SetCursorPos(startCursor);
 
-        if (ImGui.Button($"###plugin{index}CollapsibleBtn", new Vector2(ImGui.GetContentRegionAvail().X, sectionSize + ImGui.GetStyle().ItemSpacing.Y)))
+        if (ImGui.Button($"###plugin{entryId}CollapsibleBtn", new Vector2(ImGui.GetContentRegionAvail().X, sectionSize + ImGui.GetStyle().ItemSpacing.Y)))
         {
             if (isOpen)
             {
-                this.openPluginCollapsibles.Remove(index);
+                this.openPluginCollapsibles.Remove(entryId);
             }
             else
             {
-                this.openPluginCollapsibles.Add(index);
+                this.openPluginCollapsibles.Add(entryId);
             }
 
             isOpen = !isOpen;
@@ -2635,7 +2730,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         ImGui.SetCursorPos(startCursor);
     }
 
-    private void DrawAvailablePlugin(RemotePluginManifest manifest, int index)
+    private void DrawAvailablePlugin(RemotePluginManifest manifest, string entryId)
     {
         var configuration = Service<DalamudConfiguration>.Get();
         var pluginManager = Service<PluginManager>.Get();
@@ -2683,7 +2778,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         var isThirdParty = manifest.SourceRepo.IsThirdParty;
 
-        ImGui.PushID($"available{index}{manifest.InternalName}");
+        ImGui.PushID($"available{entryId}");
 
         var flags = PluginHeaderFlags.None;
         if (isThirdParty)
@@ -2697,7 +2792,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         if (isIncompatible)
             flags |= PluginHeaderFlags.IsIncompatible;
 
-        if (this.DrawPluginCollapsingHeader(label, null, manifest, flags, () => this.DrawAvailablePluginContextMenu(manifest), index))
+        if (this.DrawPluginCollapsingHeader(label, null, manifest, flags, () => this.DrawAvailablePluginContextMenu(manifest), entryId))
         {
             if (!wasSeen)
                 configuration.SeenPluginInternalName.Add(manifest.InternalName);
@@ -2748,7 +2843,7 @@ internal class PluginInstallerWindow : Window, IDisposable
             {
                 using var color = ImRaii.PushColor(ImGuiCol.Button, ImGuiColors.DalamudRed.Darken(0.3f).Fade(0.4f));
                 var buttonText = Locs.PluginButton_InstallVersion(versionString);
-                if (ImGui.Button($"{buttonText}##{buttonText}{index}"))
+                if (ImGui.Button($"{buttonText}##{buttonText}{entryId}"))
                 {
                     this.StartInstall(manifest, useTesting);
                 }
@@ -2772,7 +2867,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
             ImGuiHelpers.ScaledDummy(5);
 
-            if (this.DrawPluginImages(null, manifest, isThirdParty, index))
+            if (this.DrawPluginImages(null, manifest, isThirdParty, entryId))
                 ImGuiHelpers.ScaledDummy(5);
 
             ImGui.Unindent();
@@ -2854,7 +2949,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         }
     }
 
-    private void DrawInstalledPlugin(LocalPlugin plugin, int index, RemotePluginManifest? remoteManifest, AvailablePluginUpdate? availablePluginUpdate, bool showInstalled)
+    private void DrawInstalledPlugin(LocalPlugin plugin, string entryId, RemotePluginManifest? remoteManifest, AvailablePluginUpdate? availablePluginUpdate, bool showInstalled)
     {
         var configuration = Service<DalamudConfiguration>.Get();
         var commandManager = Service<CommandManager>.Get();
@@ -2982,7 +3077,7 @@ internal class PluginInstallerWindow : Window, IDisposable
             label += Locs.PluginTitleMod_ScheduledForDeletion;
         }
 
-        ImGui.PushID($"installed{index}{plugin.Manifest.InternalName}");
+        ImGui.PushID($"installed{entryId}");
 
         var remoteVersion = plugin.IsTesting ? remoteManifest?.TestingAssemblyVersion : remoteManifest?.AssemblyVersion;
         var remoteChangelog = plugin.IsTesting ? remoteManifest?.TestingChangelog : remoteManifest?.Changelog;
@@ -3021,7 +3116,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         if (plugin.IsTesting)
             flags |= PluginHeaderFlags.IsTesting;
 
-        if (this.DrawPluginCollapsingHeader(label, plugin, plugin.Manifest, flags, () => this.DrawInstalledPluginContextMenu(plugin, remoteManifest, testingOptIn), index))
+        if (this.DrawPluginCollapsingHeader(label, plugin, plugin.Manifest, flags, () => this.DrawInstalledPluginContextMenu(plugin, remoteManifest, testingOptIn), entryId))
         {
             if (!this.WasPluginSeen(plugin.Manifest.InternalName))
                 configuration.SeenPluginInternalName.Add(plugin.Manifest.InternalName);
@@ -3119,7 +3214,7 @@ internal class PluginInstallerWindow : Window, IDisposable
             this.DrawPluginControlButton(plugin, availablePluginUpdate);
             this.DrawDevPluginButtons(plugin);
             this.DrawVisitRepoUrlButton(plugin.Manifest.RepoUrl, false);
-            this.DrawDeletePluginButton(plugin, index);
+            this.DrawDeletePluginButton(plugin, entryId);
 
             if (canFeedback)
             {
@@ -3138,7 +3233,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
             ImGuiHelpers.ScaledDummy(5);
 
-            if (this.DrawPluginImages(plugin, manifest, isThirdParty, index))
+            if (this.DrawPluginImages(plugin, manifest, isThirdParty, entryId))
                 ImGuiHelpers.ScaledDummy(5);
 
             ImGui.Unindent();
@@ -3839,7 +3934,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         }
     }
 
-    private void DrawDeletePluginButton(LocalPlugin plugin, int index)
+    private void DrawDeletePluginButton(LocalPlugin plugin, string entryId)
     {
         /*var unloaded = plugin.State == PluginState.Unloaded || plugin.State == PluginState.LoadError;
 
@@ -3885,14 +3980,7 @@ internal class PluginInstallerWindow : Window, IDisposable
                     if (plugin.State is PluginState.Unloaded or PluginState.DependencyResolutionFailed)
                     {
                         pluginManager.RemovePlugin(plugin);
-
-                        // Plugin is gone now, shift down modals behind us
-                        this.openPluginCollapsibles.Remove(index);
-                        for (var i = 0; i < this.openPluginCollapsibles.Count; i++)
-                        {
-                            if (this.openPluginCollapsibles[i] > index)
-                                this.openPluginCollapsibles[i]--;
-                        }
+                        this.openPluginCollapsibles.Remove(entryId);
                     }
                 }
                 catch (Exception ex)
@@ -3958,7 +4046,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         return false;
     }
 
-    private bool DrawPluginImages(LocalPlugin? plugin, IPluginManifest manifest, bool isThirdParty, int index)
+    private bool DrawPluginImages(LocalPlugin? plugin, IPluginManifest manifest, bool isThirdParty, string entryId)
     {
         var hasImages = this.imageCache.TryGetImages(plugin, manifest, isThirdParty, out var imageTextures);
         if (!hasImages || imageTextures.All(x => x == null))
@@ -3972,7 +4060,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         var width = ImGui.GetWindowWidth();
 
-        if (ImGui.BeginChild($"plugin{index}ImageScrolling", new Vector2(width - (70 * ImGuiHelpers.GlobalScale), (PluginImageCache.PluginImageHeight / thumbFactor) + scrollBarSize), false, ImGuiWindowFlags.HorizontalScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground))
+        if (ImGui.BeginChild($"plugin{entryId}ImageScrolling", new Vector2(width - (70 * ImGuiHelpers.GlobalScale), (PluginImageCache.PluginImageHeight / thumbFactor) + scrollBarSize), false, ImGuiWindowFlags.HorizontalScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground))
         {
             for (var i = 0; i < imageTextures.Length; i++)
             {
@@ -3984,7 +4072,7 @@ internal class PluginInstallerWindow : Window, IDisposable
                 ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, Vector2.Zero);
                 ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, Vector2.Zero);
 
-                var popupId = $"plugin{index}image{i}";
+                var popupId = $"plugin{entryId}image{i}";
                 if (ImGui.BeginPopup(popupId))
                 {
                     if (ImGui.ImageButton(image.Handle, new Vector2(image.Width, image.Height)))
@@ -4148,19 +4236,20 @@ internal class PluginInstallerWindow : Window, IDisposable
             this.pluginListAvailable = pluginManager.AvailablePlugins.ToList();
             this.pluginListUpdatable = pluginManager.UpdatablePlugins.ToList();
             this.ResortPlugins();
+
+            this.wantRestoreScrollAnchor = true;
+            this.hasHiddenPlugins = this.pluginListAvailable.Any(x => configuration.HiddenPluginInternalName.Contains(x.InternalName));
+
+            this.UpdateCategoriesOnPluginsChange();
         }
-
-        this.hasHiddenPlugins = this.pluginListAvailable.Any(x => configuration.HiddenPluginInternalName.Contains(x.InternalName));
-
-        this.UpdateCategoriesOnPluginsChange();
     }
 
     private void OnInstalledPluginsChanged()
     {
         var pluginManager = Service<PluginManager>.Get();
-        using var pmLock = pluginManager.GetSyncScope();
+        using var listScope = this.listLock.EnterScope();
 
-        using (this.listLock.EnterScope())
+        using (pluginManager.GetSyncScope())
         {
             this.pluginListInstalled = pluginManager.InstalledPlugins.ToList();
             this.pluginListUpdatable = pluginManager.UpdatablePlugins.ToList();
@@ -4173,8 +4262,6 @@ internal class PluginInstallerWindow : Window, IDisposable
 
     private void ResortPlugins()
     {
-        this.pluginListAvailableLastResort = this.pluginListAvailable;
-
         switch (this.sortKind)
         {
             case PluginSortKind.Alphabetical:
@@ -4265,7 +4352,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         return this.updateModalTaskCompletionSource.Task;
     }
 
-    private void UpdateCategoriesOnSearchChange(string? previousSearchText)
+    private void UpdateCategoriesOnSearchChange()
     {
         if (string.IsNullOrEmpty(this.searchText))
         {
@@ -4274,20 +4361,6 @@ internal class PluginInstallerWindow : Window, IDisposable
         else
         {
             var pluginsMatchingSearch = this.pluginListAvailable.Where(rm => !this.IsManifestFiltered(rm)).ToArray();
-
-            // Check if the search results are different, and close collapsibles whose slot now contains a different plugin
-            if (previousSearchText != null)
-            {
-                var previousSearchResults = this.pluginListAvailableLastResort.Where(rm => !this.IsManifestFiltered(rm)).ToArray();
-                if (!previousSearchResults.SequenceEqual(pluginsMatchingSearch))
-                {
-                    this.openPluginCollapsibles.RemoveAll(
-                        i => i >= pluginsMatchingSearch.Length ||
-                             i >= previousSearchResults.Length ||
-                             pluginsMatchingSearch[i].InternalName != previousSearchResults[i].InternalName);
-                }
-            }
-
             this.categoryManager.SetCategoryHighlightsForPlugins(pluginsMatchingSearch);
         }
     }
@@ -4295,7 +4368,7 @@ internal class PluginInstallerWindow : Window, IDisposable
     private void UpdateCategoriesOnPluginsChange()
     {
         this.categoryManager.BuildCategories(this.pluginListAvailable);
-        this.UpdateCategoriesOnSearchChange(null);
+        this.UpdateCategoriesOnSearchChange();
     }
 
     private void DrawFontawesomeIconOutlined(FontAwesomeIcon icon, Vector4 outline, Vector4 iconColor)
@@ -4368,6 +4441,8 @@ internal class PluginInstallerWindow : Window, IDisposable
         }
     }
 
+    private readonly record struct ScrollAnchor(string EntryId, float ListingTop);
+
     [SuppressMessage("StyleCop.CSharp.OrderingRules", "SA1201:Elements should appear in the correct order", Justification = "Disregard here")]
     [SuppressMessage("StyleCop.CSharp.DocumentationRules", "SA1600:Elements should be documented", Justification = "Locs")]
     internal static class Locs
@@ -4436,13 +4511,9 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         public static string LoadingIndicator_ManagerLoadingRepositoriesTitle => Loc.Localize("InstallerLoadingIndicatorManagerLoadingRepositoriesTitle", "Loading repositories...");
 
-        public static string LoadingIndicator_ManagerLoadingUrl => Loc.Localize("InstallerLoadingIndicatorManagerLoadingUrl", "Loading {0}");
-
         public static string LoadingIndicator_ManagerLoadingPluginsTitle => Loc.Localize("InstallerLoadingIndicatorManagerLoadingPluginsTitle", "Loading installed plugins...");
 
         public static string LoadingIndicator_ManagerLoadingPlugin => Loc.Localize("InstallerLoadingIndicatorManagerLoadingPlugin", "Loading {0}");
-
-        public static string LoadingIndicator_ManagerLoadingBothTitle => Loc.Localize("InstallerLoadingIndicatorManagerLoadingBothTitle", "Loading repositories and plugins...");
 
         public static string LoadingIndicator_ProfilesLoading => Loc.Localize("InstallerLoadingIndicatorProfilesLoading", "Collections are being applied...");
 
