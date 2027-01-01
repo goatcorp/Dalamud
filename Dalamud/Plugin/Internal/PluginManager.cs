@@ -823,6 +823,9 @@ internal class PluginManager : IInternalDisposableService
     /// <returns>A <see cref="Task"/> representing the asynchronous operation. This function generally will not block as new plugins aren't loaded.</returns>
     public async Task ScanDevPluginsAsync()
     {
+        if (!this.BootPluginsKnown)
+            return;
+
         var listChanged = false;
 
         foreach (var loadLocation in this.configuration.DevPluginLoadLocations)
@@ -843,6 +846,9 @@ internal class PluginManager : IInternalDisposableService
             using (this.pluginListLock.EnterScope())
             {
                 if (this.installedPluginsList.Any(lp => lp.DllFile.FullName == fileInfo.FullName))
+                    continue;
+
+                if (this.pendingBootPluginsList.Any(def => def.DllFile.FullName == fileInfo.FullName))
                     continue;
             }
 
@@ -1046,7 +1052,7 @@ internal class PluginManager : IInternalDisposableService
         };
 
         // Check if this plugin is already up to date (=> AvailablePluginUpdate was stale)
-        lock (this.installedPluginsList)
+        using (this.pluginListLock.EnterScope())
         {
             var matchedPlugin = this.installedPluginsList.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginId);
             if (matchedPlugin?.EffectiveVersion == metadata.EffectiveVersion)
