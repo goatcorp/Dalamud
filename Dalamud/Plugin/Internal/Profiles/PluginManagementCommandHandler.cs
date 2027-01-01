@@ -312,8 +312,6 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
                 this.chat.Print(Loc.Localize("PluginCommandsDisabling", "Disabling plugin \"{0}\"...").Format(plugin.Name));
                 Task.Run(async () =>
                     {
-                        await plugin.UnloadAsync();
-
                         if (operation == PluginCommandOperation.DisableEphemeral)
                         {
                             applicableProfile.SetEphemeralOverride(plugin.EffectiveWorkingPluginId, false);
@@ -322,6 +320,8 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
                         {
                             await applicableProfile.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, false);
                         }
+
+                        await plugin.UnloadAsync();
                     })
                     .ContinueWith(t => Continuation(t,
                                       Loc.Localize("PluginCommandsDisableSuccess", "Plugin \"{0}\" disabled.").Format(plugin.Name),
