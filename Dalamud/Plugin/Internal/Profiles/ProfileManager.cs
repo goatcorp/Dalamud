@@ -221,7 +221,7 @@ internal partial class ProfileManager : IServiceType
 
     /// <summary>
     /// Go through all profiles and plugins, and enable/disable plugins they want active.
-    /// This will block until all plugins have been loaded/reloaded.
+    /// This will block until all previous profile applies are done and plugins have been loaded/reloaded.
     /// </summary>
     /// <remarks>
     /// We skip plugins that are still getting loaded from boot. States are applied again when boot plugin load has
@@ -232,11 +232,9 @@ internal partial class ProfileManager : IServiceType
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     public async Task ApplyAllWantStatesAsync(string reason)
     {
+        await this.EnterBusyAsync();
+
         var isBooting = !Service<PluginManager>.Get().BootPluginsReady;
-
-        if (Interlocked.Exchange(ref this.isBusy, true))
-            throw new Exception("Already busy, this must not run in parallel. Check before starting another apply!");
-
         await this.ApplyAndReleaseAsync(reason);
 
         if (!isBooting)
@@ -338,10 +336,14 @@ internal partial class ProfileManager : IServiceType
     {
         await Service<PluginManager>.Get().WaitForBootLoadAsync();
 
+        await this.EnterBusyAsync();
+        await this.ApplyAndReleaseAsync("Boot finished");
+    }
+
+    private async Task EnterBusyAsync()
+    {
         while (Interlocked.Exchange(ref this.isBusy, true))
             await Task.Delay(BusyPollInterval);
-
-        await this.ApplyAndReleaseAsync("Boot finished");
     }
 
     private async Task ApplyAndReleaseAsync(string reason)
