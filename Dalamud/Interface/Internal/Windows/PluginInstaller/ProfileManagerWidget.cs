@@ -669,9 +669,9 @@ internal class ProfileManagerWidget
                                 FontAwesomeIcon.Check,
                                 "Yes, use this one"))
                         {
-                            profileEntry.WorkingPluginId = firstAvailableInstalled.EffectiveWorkingPluginId;
                             Task.Run(async () =>
                                 {
+                                    await profile.RelinkAsync(profileEntry.InternalName, profileEntry.WorkingPluginId, firstAvailableInstalled.EffectiveWorkingPluginId);
                                     await profman.ApplyAllWantStatesAsync("Match plugin");
                                 })
                                 .ContinueWith(t =>
