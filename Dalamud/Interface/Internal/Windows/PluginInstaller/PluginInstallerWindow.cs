@@ -44,6 +44,8 @@ namespace Dalamud.Interface.Internal.Windows.PluginInstaller;
 /// </summary>
 internal class PluginInstallerWindow : Window, IDisposable
 {
+    private const float BannerPadding = 8;
+
     private static readonly ModuleLog Log = ModuleLog.Create<PluginInstallerWindow>();
 
     private readonly Vector4 changelogBgColor = new(0.114f, 0.584f, 0.192f, 0.678f);
@@ -53,6 +55,9 @@ internal class PluginInstallerWindow : Window, IDisposable
     private readonly PluginCategoryManager categoryManager = new();
 
     private readonly HashSet<string> openPluginCollapsibles = [];
+
+    private readonly HashSet<string> dismissedFailedRepos = [];
+    private readonly HashSet<BannerKind> dismissedBanners = [];
 
     private readonly ConcurrentDictionary<Guid, PluginToggleKind> runningToggles = [];
 
@@ -129,7 +134,7 @@ internal class PluginInstallerWindow : Window, IDisposable
     private ScrollAnchor? scrollAnchor;
     private ScrollAnchor? scrollAnchorToRestore;
     private bool wantRestoreScrollAnchor = false;
-    private float loadingBannerHeight;
+    private float bannersHeight;
 
     private string searchText = string.Empty;
     private bool isSearchTextPrefilled = false;
@@ -242,6 +247,14 @@ internal class PluginInstallerWindow : Window, IDisposable
         IsIncompatible = 1 << 8,
     }
 
+    private enum BannerKind
+    {
+        SafeMode,
+        StaleDalamud,
+        FailedRepos,
+        UnreadablePlugins,
+    }
+
     private enum InstalledPluginListFilter
     {
         None,
@@ -308,6 +321,9 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         _ = pluginManager.ReloadAllReposAsync();
         _ = pluginManager.ScanDevPluginsAsync();
+
+        this.dismissedFailedRepos.Clear();
+        this.dismissedBanners.Clear();
 
         this.adaptiveSort = true;
 
@@ -497,16 +513,97 @@ internal class PluginInstallerWindow : Window, IDisposable
         ImGui.SetTooltip(text);
     }
 
+    private static void DrawBannerBox(Vector4 color, Action drawContent)
+    {
+        const float tintAlpha = 0.08f;
+        const int backgroundChannel = 0;
+        const int contentChannel = 1;
+        const int channelCount = 2;
+
+        var padding = new Vector2(0, BannerPadding * ImGuiHelpers.GlobalScale);
+        var start = ImGui.GetCursorScreenPos();
+        var width = ImGui.GetContentRegionAvail().X;
+        var drawList = ImGui.GetWindowDrawList();
+
+        drawList.ChannelsSplit(channelCount);
+        drawList.ChannelsSetCurrent(contentChannel);
+
+        ImGui.SetCursorScreenPos(start + padding);
+        using (ImRaii.Group())
+            drawContent();
+
+        var size = new Vector2(width, ImGui.GetItemRectMax().Y + padding.Y - start.Y);
+        var rounding = ImGui.GetStyle().FrameRounding;
+
+        drawList.ChannelsSetCurrent(backgroundChannel);
+        drawList.AddRectFilled(start, start + size, ImGui.GetColorU32(color with { W = tintAlpha }), rounding);
+        drawList.AddRect(start, start + size, ImGui.GetColorU32(ImGuiCol.Border), rounding);
+        drawList.ChannelsMerge();
+
+        ImGui.SetCursorScreenPos(start);
+        ImGui.Dummy(size);
+    }
+
+    private static void DrawBannerIcon(FontAwesomeIcon icon, Vector4 color)
+    {
+        using (ImRaii.PushColor(ImGuiCol.Text, color))
+        using (ImRaii.PushFont(InterfaceManager.IconFont))
+            ImGuiHelpers.CenteredText(icon.ToIconString());
+    }
+
+    private static bool DrawMessageBanner(BannerKind kind, Vector4 color, string text, string[] details)
+    {
+        var isDismissed = false;
+
+        DrawBannerBox(color, () =>
+        {
+            isDismissed = DrawBannerDismissButton(kind);
+            DrawBannerIcon(FontAwesomeIcon.ExclamationTriangle, color);
+
+            foreach (var line in text.Split('\n'))
+                ImGuiHelpers.CenteredText(line);
+
+            if (details.Length > 0)
+                DrawBannerDetails(details);
+        });
+
+        return isDismissed;
+    }
+
+    private static bool DrawBannerDismissButton(BannerKind kind)
+    {
+        const float buttonWidth = 24;
+
+        var start = ImGui.GetCursorPos();
+        ImGui.SetCursorPosX(ImGui.GetContentRegionMax().X - ((BannerPadding + buttonWidth) * ImGuiHelpers.GlobalScale));
+
+        var isClicked = ImGuiComponents.IconButton(
+            $"Dismiss{kind}",
+            FontAwesomeIcon.Times,
+            Vector4.Zero,
+            size: new Vector2(buttonWidth, 0));
+
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(Locs.Banner_Dismiss);
+
+        ImGui.SetCursorPos(start);
+
+        return isClicked;
+    }
+
     private static void DrawBannerSection(string title, string[] pending)
     {
         ImGuiHelpers.CenteredText(title);
+        DrawBannerDetails(pending);
+    }
 
+    private static void DrawBannerDetails(string[] pending)
+    {
         var pendingText = pending.Length > 1
                               ? $"{pending[0]} (+{pending.Length - 1})"
                               : pending.FirstOrDefault(" ");
 
-        using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.DalamudGrey))
-            ImGuiHelpers.CenteredText(pendingText);
+        ImGuiHelpers.CenteredText(pendingText);
 
         if (pending.Length > 0 && ImGui.IsItemHovered())
             ImGui.SetTooltip(string.Join("\n", pending));
@@ -516,11 +613,8 @@ internal class PluginInstallerWindow : Window, IDisposable
     {
         const float buttonHeight = 30;
 
-        using (ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.AttentionForeground))
-        {
-            ImGuiHelpers.CenteredText(Locs.LoadingIndicator_SlowBootLine1);
-            ImGuiHelpers.CenteredText(Locs.LoadingIndicator_StillLoadingLine2);
-        }
+        ImGuiHelpers.CenteredText(Locs.LoadingIndicator_SlowBootLine1);
+        ImGuiHelpers.CenteredText(Locs.LoadingIndicator_StillLoadingLine2);
 
         ImGuiHelpers.BeginHorizontalButtonGroup()
                     .Add(
@@ -1487,18 +1581,46 @@ internal class PluginInstallerWindow : Window, IDisposable
                                      .ToList();
     }
 
-    private void DrawLoadingBanner()
+    private void DrawBanners()
     {
-        const float padding = 5;
-
         var pluginManager = Service<PluginManager>.Get();
-        if (pluginManager.BootPluginsReady && pluginManager.ReposReady)
+        if (!pluginManager.BootPluginsReady || !pluginManager.ReposReady)
+            DrawBannerBox(ImGuiColors.DalamudGrey, this.DrawLoadingBannerContent);
+
+        if (pluginManager.SafeMode)
+            this.DrawDismissibleBanner(BannerKind.SafeMode, ImGuiColors.WarningForeground, Locs.SafeModeDisclaimer);
+
+        this.DrawStaleDalamud();
+        this.DrawFailedRepos();
+        this.DrawUnreadablePlugins();
+    }
+
+    private void DrawDismissibleBanner(BannerKind kind, Vector4 color, string text)
+    {
+        if (this.dismissedBanners.Contains(kind))
             return;
 
-        ImGuiHelpers.ScaledDummy(padding);
+        if (DrawMessageBanner(kind, color, text, []))
+            this.dismissedBanners.Add(kind);
+    }
 
-        using (ImRaii.PushFont(InterfaceManager.IconFont))
-            ImGuiHelpers.CenteredText(FontAwesomeIcon.HourglassHalf.ToIconString());
+    private void DrawStaleDalamud()
+    {
+        if (this.staleDalamudNewVersion == null)
+            return;
+
+        var text = "A new version of Dalamud is available.\n" +
+                   "Please restart the game to ensure compatibility with updated plugins.\n" +
+                   $"old: {Versioning.GetScmVersion()} new: {this.staleDalamudNewVersion}";
+
+        this.DrawDismissibleBanner(BannerKind.StaleDalamud, ImGuiColors.WarningForeground, text);
+    }
+
+    private void DrawLoadingBannerContent()
+    {
+        var pluginManager = Service<PluginManager>.Get();
+
+        DrawBannerIcon(FontAwesomeIcon.HourglassHalf, ImGuiColors.DalamudGrey);
 
         if (!pluginManager.BootPluginsReady)
         {
@@ -1517,8 +1639,6 @@ internal class PluginInstallerWindow : Window, IDisposable
                                            .ToArray();
             DrawBannerSection(Locs.LoadingIndicator_ManagerLoadingRepositoriesTitle, pendingUrls);
         }
-
-        ImGuiHelpers.ScaledDummy(padding);
     }
 
     private void BeginScrollTracking()
@@ -1531,7 +1651,7 @@ internal class PluginInstallerWindow : Window, IDisposable
     private void TrackScroll(string entryId, float entryTop)
     {
         var scroll = ImGui.GetScrollY();
-        var listingTop = this.loadingBannerHeight + entryTop;
+        var listingTop = this.bannersHeight + entryTop;
 
         if (this.scrollAnchorToRestore is { } toRestore)
         {
@@ -1772,11 +1892,11 @@ internal class PluginInstallerWindow : Window, IDisposable
                     return;
 
                 var bannerTop = ImGui.GetCursorPosY();
-                this.DrawLoadingBanner();
+                this.DrawBanners();
 
                 var bannerHeight = ImGui.GetCursorPosY() - bannerTop;
-                this.wantRestoreScrollAnchor |= bannerHeight != this.loadingBannerHeight;
-                this.loadingBannerHeight = bannerHeight;
+                this.wantRestoreScrollAnchor |= bannerHeight != this.bannersHeight;
+                this.bannersHeight = bannerHeight;
 
                 using var scrollingChild =
                     ImRaii.Child("ScrollingPlugins"u8, new Vector2(-1, -1), false, ImGuiWindowFlags.NoBackground);
@@ -1876,50 +1996,9 @@ internal class PluginInstallerWindow : Window, IDisposable
 
     private void DrawPluginCategoryContent()
     {
-        this.DrawFailedRepos();
-        this.DrawUnreadablePlugins();
         if (!this.categoryManager.IsSelectionValid)
         {
             return;
-        }
-
-        void DrawWarningIcon()
-        {
-            ImGuiHelpers.ScaledDummy(10);
-
-            ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.WarningForeground);
-            ImGui.PushFont(InterfaceManager.IconFont);
-            ImGuiHelpers.CenteredText(FontAwesomeIcon.ExclamationTriangle.ToIconString());
-            ImGui.PopFont();
-            ImGui.PopStyleColor();
-        }
-
-        void DrawLinesCentered(string text)
-        {
-            var lines = text.Split('\n');
-            foreach (var line in lines)
-            {
-                ImGuiHelpers.CenteredText(line);
-            }
-        }
-
-        var pm = Service<PluginManager>.Get();
-        if (pm.SafeMode)
-        {
-            DrawWarningIcon();
-            DrawLinesCentered(Locs.SafeModeDisclaimer);
-
-            ImGuiHelpers.ScaledDummy(10);
-        }
-
-        if (this.staleDalamudNewVersion != null)
-        {
-            DrawWarningIcon();
-            DrawLinesCentered("A new version of Dalamud is available.\n" +
-                              "Please restart the game to ensure compatibility with updated plugins.\n" +
-                              $"old: {Versioning.GetScmVersion()} new: {this.staleDalamudNewVersion}");
-
-            ImGuiHelpers.ScaledDummy(10);
         }
 
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, ImGuiHelpers.ScaledVector2(1, 3));
@@ -2309,19 +2388,17 @@ internal class PluginInstallerWindow : Window, IDisposable
     private void DrawFailedRepos()
     {
         var pluginManager = Service<PluginManager>.Get();
-        var failedRepos = pluginManager.Repos
-                                       .Where(repo => repo.State == PluginRepositoryState.Fail)
-                                       .ToArray();
+        var failedUrls = pluginManager.Repos
+                                      .Where(repo => repo.State == PluginRepositoryState.Fail)
+                                      .Select(repo => repo.PluginMasterUrl)
+                                      .Where(url => !this.dismissedFailedRepos.Contains(url))
+                                      .ToArray();
 
-        if (failedRepos.Length > 0)
-        {
-            var failText = Locs.TabBody_DownloadFailed;
-            var aggFailText = failedRepos
-                              .Select(repo => $"{failText} ({repo.PluginMasterUrl})")
-                              .Aggregate((s1, s2) => $"{s1}\n{s2}");
+        if (failedUrls.Length == 0)
+            return;
 
-            ImGui.TextColored(ImGuiColors.ErrorForeground, aggFailText);
-        }
+        if (DrawMessageBanner(BannerKind.FailedRepos, ImGuiColors.ErrorForeground, Locs.TabBody_DownloadFailed, failedUrls))
+            this.dismissedFailedRepos.UnionWith(failedUrls);
     }
 
     private void DrawUnreadablePlugins()
@@ -2331,7 +2408,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         if (!pluginManager.BootPluginsReady || pluginManager.IsPluginListComplete)
             return;
 
-        ImGui.TextColoredWrapped(ImGuiColors.ErrorForeground, Locs.TabBody_UnreadablePlugins);
+        this.DrawDismissibleBanner(BannerKind.UnreadablePlugins, ImGuiColors.ErrorForeground, Locs.TabBody_UnreadablePlugins);
     }
 
     private bool DrawPluginCollapsingHeader(string label, LocalPlugin? plugin, IPluginManifest manifest, PluginHeaderFlags flags, Action drawContextMenuAction, string entryId)
@@ -4672,7 +4749,9 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         public static string TabBody_DownloadFailed => Loc.Localize("InstallerDownloadFailed", "Download failed.");
 
-        public static string TabBody_UnreadablePlugins => Loc.Localize("InstallerUnreadablePlugins", "Some installed plugins could not be read. Please check the logs for errors or reach out for help.");
+        public static string TabBody_UnreadablePlugins => Loc.Localize("InstallerUnreadablePlugins", "Some installed plugins could not be read.\nPlease check the logs for errors or reach out for help.");
+
+        public static string Banner_Dismiss => Loc.Localize("InstallerBannerDismiss", "Dismiss");
 
         public static string TabBody_SafeMode => Loc.Localize("InstallerSafeMode", "Dalamud is running in Plugin Safe Mode, restart to activate plugins.");
 
