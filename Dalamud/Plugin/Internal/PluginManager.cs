@@ -54,6 +54,10 @@ internal class PluginManager : IInternalDisposableService
 
     private static readonly ModuleLog Log = ModuleLog.Create<PluginManager>();
 
+    // Per plugin timeout for loading at boot. IDalamudPlugin and IAsyncDalamudPlugin ctors don't respect this and will
+    // continue loading anyway, but at least we go on and load the rest of the pending plugins now.
+    private static readonly TimeSpan BootPluginTimeout = TimeSpan.FromSeconds(90);
+
     private readonly Lock pluginListLock = new();
     private readonly DirectoryInfo pluginDirectory;
     private readonly BannedPlugin[]? bannedPlugins;
@@ -649,19 +653,25 @@ internal class PluginManager : IInternalDisposableService
         this.IsPluginListComplete = !hasUnreadablePlugins;
         this.BootPluginsKnown = true;
 
-        async Task LoadPluginOnBoot(string logPrefix, PluginDef pluginDef, CancellationToken token)
+        async Task LoadPluginOnBoot(string logPrefix, PluginDef pluginDef)
         {
-            token.ThrowIfCancellationRequested();
             using (Timings.Start($"{pluginDef.DllFile.Name}: {logPrefix}Boot"))
             {
+                var loadTask = this.LoadPluginAsync(
+                    pluginDef.DllFile,
+                    pluginDef.Manifest,
+                    PluginLoadReason.Boot,
+                    pluginDef.DevPluginLocation,
+                    isBoot: true);
+
                 try
                 {
-                    await this.LoadPluginAsync(
-                        pluginDef.DllFile,
-                        pluginDef.Manifest,
-                        PluginLoadReason.Boot,
-                        pluginDef.DevPluginLocation,
-                        isBoot: true);
+                    await loadTask.WaitAsync(BootPluginTimeout);
+                }
+                catch (TimeoutException)
+                {
+                    Log.Error("{Prefix}: {Name} did not load within {Timeout}. Moving on!", logPrefix, pluginDef.Manifest.InternalName, BootPluginTimeout);
+                    _ = this.HandleLateLoadAsync(loadTask, pluginDef.Manifest.InternalName);
                 }
                 catch (InvalidPluginException)
                 {
@@ -679,17 +689,17 @@ internal class PluginManager : IInternalDisposableService
             }
         }
 
-        async Task LoadPluginsSync(string logPrefix, IEnumerable<PluginDef> pluginDefsList, CancellationToken token)
+        async Task LoadPluginsSync(string logPrefix, IEnumerable<PluginDef> pluginDefsList)
         {
             Log.Information($"============= LoadPluginsSync({logPrefix}) START =============");
 
             foreach (var pluginDef in pluginDefsList)
-                await LoadPluginOnBoot(logPrefix, pluginDef, token).ConfigureAwait(false);
+                await LoadPluginOnBoot(logPrefix, pluginDef).ConfigureAwait(false);
 
             Log.Information($"============= LoadPluginsSync({logPrefix}) END =============");
         }
 
-        async Task LoadPluginsAsync(string logPrefix, IEnumerable<PluginDef> pluginDefsList, CancellationToken token)
+        async Task LoadPluginsAsync(string logPrefix, IEnumerable<PluginDef> pluginDefsList)
         {
             Log.Information($"============= LoadPluginsAsync({logPrefix}) START =============");
 
@@ -698,8 +708,7 @@ internal class PluginManager : IInternalDisposableService
                     .Select(pluginDef =>
                                 Task.Run(
                                     Timings.AttachTimingHandle(
-                                             () => LoadPluginOnBoot(logPrefix, pluginDef, token)),
-                                    token))
+                                             () => LoadPluginOnBoot(logPrefix, pluginDef))))
                     .ToArray()).ConfigureAwait(false);
 
             Log.Information($"============= LoadPluginsAsync({logPrefix}) END =============");
@@ -718,14 +727,12 @@ internal class PluginManager : IInternalDisposableService
         var asyncPlugins = pluginDefs.Where(def => def.Manifest?.LoadSync != true).ToList();
         var loadTasks = new List<Task>();
 
-        var tokenSource = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-
         async Task WaitForLoadTasks()
         {
             try
             {
                 Log.Verbose("Now waiting for {NumTasks} async load tasks", loadTasks.Count);
-                await Task.WhenAll(loadTasks).WaitAsync(tokenSource.Token).ConfigureAwait(false);
+                await Task.WhenAll(loadTasks).ConfigureAwait(false);
                 Log.Information("Loaded plugins on boot");
             }
             catch (Exception e)
@@ -737,12 +744,10 @@ internal class PluginManager : IInternalDisposableService
         // Load plugins that can be loaded anytime
         await LoadPluginsSync(
             "AnytimeSync",
-            syncPlugins.Where(def => def.Manifest?.LoadRequiredState == 2),
-            tokenSource.Token).WaitAsync(tokenSource.Token);
+            syncPlugins.Where(def => def.Manifest?.LoadRequiredState == 2));
         loadTasks.Add(LoadPluginsAsync(
                           "AnytimeAsync",
-                          asyncPlugins.Where(def => def.Manifest?.LoadRequiredState == 2),
-                          tokenSource.Token));
+                          asyncPlugins.Where(def => def.Manifest?.LoadRequiredState == 2)));
 
         // Pass the rest of plugin loading to another thread(task)
         _ = Task.Run(
@@ -755,15 +760,12 @@ internal class PluginManager : IInternalDisposableService
                 await framework.RunOnTick(
                     () => LoadPluginsSync(
                         "FrameworkTickSync",
-                        syncPlugins.Where(def => def.Manifest?.LoadRequiredState == 1),
-                        tokenSource.Token),
-                    cancellationToken: tokenSource.Token).WaitAsync(tokenSource.Token).ConfigureAwait(false);
+                        syncPlugins.Where(def => def.Manifest?.LoadRequiredState == 1))).ConfigureAwait(false);
                 Log.Verbose("Loaded FrameworkTickSync plugins (LoadRequiredState == 1)");
 
                 loadTasks.Add(LoadPluginsAsync(
                                   "FrameworkTickAsync",
-                                  asyncPlugins.Where(def => def.Manifest?.LoadRequiredState == 1),
-                                  tokenSource.Token));
+                                  asyncPlugins.Where(def => def.Manifest?.LoadRequiredState == 1)));
                 Log.Verbose("Kicked off FrameworkTickAsync plugins (LoadRequiredState == 1)");
 
                 // Load plugins that want to be loaded during Framework.Tick, when drawing facilities are available
@@ -772,15 +774,12 @@ internal class PluginManager : IInternalDisposableService
                 await framework.RunOnTick(
                     () => LoadPluginsSync(
                         "DrawAvailableSync",
-                        syncPlugins.Where(def => def.Manifest?.LoadRequiredState is 0 or null),
-                        tokenSource.Token),
-                    cancellationToken: tokenSource.Token).WaitAsync(tokenSource.Token);
+                        syncPlugins.Where(def => def.Manifest?.LoadRequiredState is 0 or null)));
                 Log.Verbose("Loaded DrawAvailableSync plugins (LoadRequiredState == 0 or null)");
 
                 loadTasks.Add(LoadPluginsAsync(
                                   "DrawAvailableAsync",
-                                  asyncPlugins.Where(def => def.Manifest?.LoadRequiredState is 0 or null),
-                                  tokenSource.Token));
+                                  asyncPlugins.Where(def => def.Manifest?.LoadRequiredState is 0 or null)));
                 Log.Verbose("Kicked off DrawAvailableAsync plugins (LoadRequiredState == 0 or null)");
 
                 // Save signatures when all plugins are done loading, successful or not.
@@ -1482,7 +1481,7 @@ internal class PluginManager : IInternalDisposableService
         var outputDir = new DirectoryInfo(Path.Combine(pluginVersionsDir.FullName, version?.ToString() ?? string.Empty));
 
         // TODO: Something makes me think that the fact that this can happen at all is bad, we should have caught this earlier
-        // and thrown 
+        // and thrown
         this.ParanoiaValidatePluginNotBusy(outputDir);
 
         FilesystemUtil.DeleteAndRecreateDirectory(tempOutputDir);
@@ -1804,8 +1803,11 @@ internal class PluginManager : IInternalDisposableService
             plugin = devPlugin;
         }
 
+        // Regular plugins are enabled unless the old manifest flag says not to, even if we aren't loading them right now.
+        // Dev plugins are only enabled if we are loading them right now so that newly found ones stay off until the user enables them.
+        // Otherwise we would have messed up the state of loading devplugins when recrawling them through the settings window.
 #pragma warning disable CS0618
-        var defaultState = manifest?.Disabled != true && loadPlugin;
+        var defaultState = manifest?.Disabled != true && (loadPlugin || devPluginLocation == null);
 #pragma warning restore CS0618
 
         // Plugins that aren't in any profile will be added to the default profile with this call.
@@ -1874,6 +1876,31 @@ internal class PluginManager : IInternalDisposableService
             this.StartupLoadTracking?.Finish(manifest.InternalName);
 
         return plugin;
+    }
+
+    /// <summary>
+    /// Wait for a plugin that took too long to load on boot and unload it again if it is no longer wanted by then.
+    /// </summary>
+    /// <param name="loadTask">The still running load.</param>
+    /// <param name="internalName">The internal name of the plugin.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    private async Task HandleLateLoadAsync(Task<LocalPlugin> loadTask, string internalName)
+    {
+        try
+        {
+            var plugin = await loadTask;
+            Log.Information("{Name} was late and loaded after boot with state: {State}", internalName, plugin.State);
+
+            if (plugin.IsLoaded && !plugin.IsWantedByAnyProfile)
+            {
+                Log.Information("=> {Name} is no longer wanted now, disabling", internalName);
+                await plugin.UnloadAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "{Name} failed after boot load timeout", internalName);
+        }
     }
 
     /// <summary>
