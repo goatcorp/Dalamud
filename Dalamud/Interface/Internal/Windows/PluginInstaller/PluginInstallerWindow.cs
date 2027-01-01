@@ -2640,7 +2640,7 @@ internal class PluginInstallerWindow : Window, IDisposable
         else if (plugin != null && !plugin.CheckPolicy())
         {
             ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
-            ImGui.TextWrapped(Locs.PluginBody_Policy);
+            ImGui.TextWrapped(pluginDisabled ? Locs.PluginBody_PolicyCannotEnable : Locs.PluginBody_PolicyNotLoaded);
             ImGui.PopStyleColor();
         }
         else if (plugin is { State: PluginState.LoadError or PluginState.DependencyResolutionFailed })
@@ -2649,6 +2649,11 @@ internal class PluginInstallerWindow : Window, IDisposable
             ImGui.PushStyleColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
             ImGui.TextWrapped(Locs.PluginBody_LoadFailed);
             ImGui.PopStyleColor();
+        }
+        else if (plugin is { State: PluginState.UnloadError })
+        {
+            using var color = ImRaii.PushColor(ImGuiCol.Text, ImGuiColors.ErrorForeground);
+            ImGui.TextWrapped(Locs.PluginBody_UnloadFailed);
         }
 
         ImGui.SetCursorPosX(cursor.X);
@@ -3074,9 +3079,14 @@ internal class PluginInstallerWindow : Window, IDisposable
         }
 
         // Disabled
-        if (!plugin.IsWantedByAnyProfile || !plugin.CheckPolicy())
+        if (!plugin.IsWantedByAnyProfile)
         {
             label += Locs.PluginTitleMod_Disabled;
+        }
+
+        // Blocked by policy
+        if (!plugin.CheckPolicy())
+        {
             trouble = true;
         }
 
@@ -3593,6 +3603,7 @@ internal class PluginInstallerWindow : Window, IDisposable
             isInSingleProfile && !profilesThatWantThisPlugin.First().IsEnabled;
         var inSingleNonDefaultProfileWhichDoesNotWantActive =
             isInSingleProfile && !profilesThatWantThisPlugin.First().CheckWantsActiveFromGameState(Service<PlayerState>.Get().ContentId);
+        var isBlockedByPolicy = !plugin.CheckPolicy();
 
         // Plugins in LoadError have a working toggle to allow for manual retries
         if (plugin.State is PluginState.UnloadError or PluginState.DependencyResolutionFailed && config.DevMode.GetValueOrDefault(false) && !plugin.IsOutdated)
@@ -3607,12 +3618,14 @@ internal class PluginInstallerWindow : Window, IDisposable
             ImGuiComponents.DisabledToggleButton(toggleId, runningToggle == PluginToggleKind.Enabling);
             DrawDisabledTooltip(Locs.PluginButtonToolTip_Busy);
         }
-        else if (disabled || inMultipleProfiles || inSingleNonDefaultProfileWhichIsDisabled || inSingleNonDefaultProfileWhichDoesNotWantActive || pluginManager.SafeMode)
+        else if (disabled || inMultipleProfiles || inSingleNonDefaultProfileWhichIsDisabled || inSingleNonDefaultProfileWhichDoesNotWantActive || isBlockedByPolicy)
         {
             ImGuiComponents.DisabledToggleButton(toggleId, isLoadedAndUnloadable);
 
             if (pluginManager.SafeMode && ImGui.IsItemHovered())
                 ImGui.SetTooltip(Locs.PluginButtonToolTip_SafeMode);
+            else if (isBlockedByPolicy && ImGui.IsItemHovered())
+                ImGui.SetTooltip(Locs.PluginButtonToolTip_Policy);
             else if (isBlockedByLoad)
                 DrawDisabledTooltip(Locs.PluginButtonToolTip_Busy);
             else if (inMultipleProfiles && ImGui.IsItemHovered())
@@ -4812,9 +4825,13 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         public static string PluginBody_LoadFailed => Loc.Localize("InstallerLoadFailedPluginBody ", "This plugin failed to load. Please contact the author for more information.");
 
+        public static string PluginBody_UnloadFailed => Loc.Localize("InstallerUnloadFailedPluginBody", "This plugin failed to unload. You may have to restart the game before it can be loaded again.");
+
         public static string PluginBody_Banned => Loc.Localize("InstallerBannedPluginBody ", "This plugin was automatically disabled due to incompatibilities and is not available.");
 
-        public static string PluginBody_Policy => Loc.Localize("InstallerPolicyPluginBody ", "Plugin loads for this type of plugin were manually disabled.");
+        public static string PluginBody_PolicyNotLoaded => Loc.Localize("InstallerPolicyNotLoadedPluginBody", "This plugin was not loaded, as plugins of this type are currently blocked from loading.");
+
+        public static string PluginBody_PolicyCannotEnable => Loc.Localize("InstallerPolicyCannotEnablePluginBody", "This plugin cannot be enabled, as plugins of this type are currently blocked from loading.");
 
         public static string PluginBody_BannedReason(string message) =>
             Loc.Localize("InstallerBannedPluginBodyReason ", "This plugin was automatically disabled: {0}").Format(message);
@@ -4878,6 +4895,8 @@ internal class PluginInstallerWindow : Window, IDisposable
         public static string PluginButtonToolTip_NeedsToBeInSingleProfile => Loc.Localize("InstallerUnloadNeedsToBeInSingleProfile", "This plugin is in more than one collection. If you want to enable or disable it, please do so by enabling or disabling the collections it is in.\nIf you want to manage it here, make sure it is only in a single collection.");
 
         public static string PluginButtonToolTip_SafeMode => Loc.Localize("InstallerButtonSafeModeTooltip", "Cannot enable plugins in safe mode.");
+
+        public static string PluginButtonToolTip_Policy => Loc.Localize("InstallerButtonPolicyTooltip", "Plugins of this type are currently blocked from loading.");
 
         public static string PluginButtonToolTip_WaitingForBoot => Loc.Localize("InstallerButtonWaitingForBootTooltip", "Please wait until all plugins have finished loading.");
 
