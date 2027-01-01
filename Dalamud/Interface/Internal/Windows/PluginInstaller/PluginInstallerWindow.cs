@@ -4273,9 +4273,10 @@ internal class PluginInstallerWindow : Window, IDisposable
             if (!this.showUnsupportedPlugins && this.IsAvailableManifestUnsupported(proxy.RemoteManifest))
                 return true;
 
-            // Only show an outdated plugin if we are searching for it
+            // Only show an outdated plugin if we are searching for it, or if the user hid it and may want to unhide it
             var canUseTesting = Service<PluginManager>.Get().CanUseTesting(proxy.RemoteManifest);
-            if (string.IsNullOrWhiteSpace(this.searchText) && this.IsAvailableManifestOutdated(proxy.RemoteManifest, canUseTesting))
+            var isHiddenCategory = this.categoryManager.CurrentCategoryKind == PluginCategoryManager.CategoryKind.Hidden;
+            if (!isHiddenCategory && string.IsNullOrWhiteSpace(this.searchText) && this.IsAvailableManifestOutdated(proxy.RemoteManifest, canUseTesting))
                 return true;
         }
 
