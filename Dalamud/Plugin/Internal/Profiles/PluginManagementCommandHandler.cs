@@ -339,10 +339,10 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
         => plugin.State is PluginState.Loading or PluginState.Unloading ||
            this.pluginManager.PendingBootPlugins.Any(x => x.DllFile.FullName == plugin.DllFile.FullName);
 
-    private void PrintIfDeferred(LocalPlugin plugin)
+    private void PrintIfDeferred(LocalPlugin plugin, string intention)
     {
         if (this.IsPluginBusy(plugin))
-            this.chat.Print(Loc.Localize("PluginCommandsDeferred", "Plugin \"{0}\" is still loading or unloading. Your command will run when that's done.").Format(plugin.Name));
+            this.chat.Print(Loc.Localize("PluginCommandsDeferred", "Plugin \"{0}\" is still loading or unloading. {1}").Format(plugin.Name, intention));
     }
 
     private void FrameworkOnUpdate(IFramework framework1)
@@ -412,7 +412,8 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
         if (plugin == null)
             return;
 
-        this.PrintIfDeferred(plugin);
+        this.PrintIfDeferred(plugin,
+            Loc.Localize("PluginCommandsDeferredEnable", "It will be enabled after the process completes."));
 
         var target = new PluginTarget(plugin.EffectiveWorkingPluginId);
         this.commandQueue
@@ -426,7 +427,8 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
         if (plugin == null)
             return;
 
-        this.PrintIfDeferred(plugin);
+        this.PrintIfDeferred(plugin,
+            Loc.Localize("PluginCommandsDeferredDisable", "It will be disabled after the process completes."));
 
         var target = new PluginTarget(plugin.EffectiveWorkingPluginId);
         this.commandQueue
@@ -440,7 +442,8 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
         if (plugin == null)
             return;
 
-        this.PrintIfDeferred(plugin);
+        this.PrintIfDeferred(plugin,
+            Loc.Localize("PluginCommandsDeferredToggle", "It will be toggled after the process completes."));
 
         var target = new PluginTarget(plugin.EffectiveWorkingPluginId);
         this.commandQueue
