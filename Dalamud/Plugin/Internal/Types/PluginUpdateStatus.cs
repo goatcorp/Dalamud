@@ -38,6 +38,11 @@ internal class PluginUpdateStatus
         AlreadyUpToDate,
 
         /// <summary>
+        /// The plugin was still loading or unloading, so the update was not attempted.
+        /// </summary>
+        Busy,
+
+        /// <summary>
         /// The update succeeded.
         /// </summary>
         Success,
@@ -67,6 +72,7 @@ internal class PluginUpdateStatus
         StatusKind.FailedDownload => Loc.Localize("InstallerUpdateStatusFailedDownload", "Download failed"),
         StatusKind.FailedUnload => Loc.Localize("InstallerUpdateStatusFailedUnload", "Unload failed"),
         StatusKind.FailedLoad => Loc.Localize("InstallerUpdateStatusFailedLoad", "Load failed"),
+        StatusKind.Busy => Loc.Localize("InstallerUpdateStatusBusy", "Still loading or unloading"),
         StatusKind.Success => Loc.Localize("InstallerUpdateStatusSuccess", "Success"),
         _ => "???",
     };

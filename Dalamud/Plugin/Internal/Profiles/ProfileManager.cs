@@ -23,12 +23,15 @@ namespace Dalamud.Plugin.Internal.Profiles;
 internal partial class ProfileManager : IServiceType
 {
     private static readonly ModuleLog Log = ModuleLog.Create<ProfileManager>();
+    private static readonly TimeSpan BusyPollInterval = TimeSpan.FromMilliseconds(100);
+
     private readonly DalamudConfiguration config;
 
     private readonly List<Profile> profiles = [];
     private readonly Lock profilesLock = new();
 
     private volatile bool isBusy = false;
+    private Task? bootReapplyTask;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ProfileManager"/> class.
@@ -150,7 +153,8 @@ internal partial class ProfileManager : IServiceType
         this.config.QueueSave();
 
         var profile = new Profile(this, model, false, false);
-        this.profiles.Add(profile);
+        using (this.profilesLock.EnterScope())
+            this.profiles.Add(profile);
 
         return profile;
     }
@@ -209,82 +213,38 @@ internal partial class ProfileManager : IServiceType
         this.config.QueueSave();
 
         var profile = new Profile(this, newModel, false, false);
-        this.profiles.Add(profile);
+        using (this.profilesLock.EnterScope())
+            this.profiles.Add(profile);
 
         return profile;
     }
 
     /// <summary>
     /// Go through all profiles and plugins, and enable/disable plugins they want active.
-    /// This will block until all plugins have been loaded/reloaded.
+    /// This will block until all previous profile applies are done and plugins have been loaded/reloaded.
     /// </summary>
+    /// <remarks>
+    /// We skip plugins that are still getting loaded from boot. States are applied again when boot plugin load has
+    /// finished and the returned task includes that time, so it will resolve once we are sure that all profile
+    /// ops are applied.
+    /// </remarks>
     /// <param name="reason">The reason for why we are applying states.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
     public async Task ApplyAllWantStatesAsync(string reason)
     {
-        if (this.isBusy)
-            throw new Exception("Already busy, this must not run in parallel. Check before starting another apply!");
+        await this.EnterBusyAsync();
 
-        var currentCharacterContentId = FindApplicableContentIdFromGameState();
+        var isBooting = !Service<PluginManager>.Get().BootPluginsReady;
+        await this.ApplyAndReleaseAsync(reason);
 
-        this.isBusy = true;
-        Log.Information("Getting want states... (reason={Reason}, cid={ContentId})", reason, currentCharacterContentId);
+        if (!isBooting)
+            return;
 
-        List<ProfilePluginEntry> wantActive;
+        Task reapplyTask;
         using (this.profilesLock.EnterScope())
-        {
-            wantActive = this.profiles
-                             .Where(x => x.IsEnabled && x.CheckWantsActiveFromGameState(currentCharacterContentId ?? 0))
-                             .SelectMany(profile => profile.Plugins.Where(plugin => profile.WantsPlugin(plugin.WorkingPluginId) == true))
-                             .Distinct().ToList();
-        }
+            reapplyTask = this.bootReapplyTask ??= Task.Run(this.ReapplyAfterBootAsync);
 
-        foreach (var profilePluginEntry in wantActive)
-        {
-            Log.Information("\t=> Want {Name}({WorkingPluginId})", profilePluginEntry.InternalName, profilePluginEntry.WorkingPluginId);
-        }
-
-        Log.Information("Applying want states... (reason={Reason})", reason);
-
-        var tasks = new List<Task>();
-
-        var pm = Service<PluginManager>.Get();
-        foreach (var installedPlugin in pm.InstalledPlugins)
-        {
-            var wantThis = wantActive.Any(x => x.WorkingPluginId == installedPlugin.EffectiveWorkingPluginId);
-            switch (wantThis)
-            {
-                case true when !installedPlugin.IsLoaded:
-                    if (installedPlugin.ApplicableForAutomaticLoads)
-                    {
-                        Log.Information("\t=> Enabling {Name}", installedPlugin.Manifest.InternalName);
-                        tasks.Add(installedPlugin.LoadAsync(PluginLoadReason.Installer));
-                    }
-                    else
-                    {
-                        Log.Warning("\t=> {Name} wanted active, but not applicable", installedPlugin.Manifest.InternalName);
-                    }
-
-                    break;
-                case false when installedPlugin.IsLoaded:
-                    Log.Information("\t=> Disabling {Name}", installedPlugin.Manifest.InternalName);
-                    tasks.Add(installedPlugin.UnloadAsync());
-                    break;
-            }
-        }
-
-        // This is probably not ideal... Might need to rethink the error handling strategy for this.
-        try
-        {
-            await Task.WhenAll(tasks.ToArray());
-        }
-        catch (Exception e)
-        {
-            Log.Error(e, "Couldn't apply state for one or more plugins");
-        }
-
-        Log.Information("Applied! (reason={Reason})", reason);
-        this.isBusy = false;
+        await reapplyTask;
     }
 
     /// <summary>
@@ -306,8 +266,11 @@ internal partial class ProfileManager : IServiceType
         if (!this.config.SavedProfiles!.Remove(profile.Model))
             throw new Exception("Couldn't remove profile from models");
 
-        if (!this.profiles.Remove(profile))
-            throw new Exception("Couldn't remove runtime profile");
+        using (this.profilesLock.EnterScope())
+        {
+            if (!this.profiles.Remove(profile))
+                throw new Exception("Couldn't remove runtime profile");
+        }
 
         this.config.QueueSave();
     }
@@ -368,6 +331,101 @@ internal partial class ProfileManager : IServiceType
 
     [GeneratedRegex(@" \(.* Mix\)")]
     private static partial Regex MixRegex();
+
+    private async Task ReapplyAfterBootAsync()
+    {
+        await Service<PluginManager>.Get().WaitForBootLoadAsync();
+
+        await this.EnterBusyAsync();
+        await this.ApplyAndReleaseAsync("Boot finished");
+    }
+
+    private async Task EnterBusyAsync()
+    {
+        while (Interlocked.Exchange(ref this.isBusy, true))
+            await Task.Delay(BusyPollInterval);
+    }
+
+    private async Task ApplyAndReleaseAsync(string reason)
+    {
+        try
+        {
+            await this.ApplyWantStatesAsync(reason);
+        }
+        finally
+        {
+            this.isBusy = false;
+        }
+    }
+
+    private async Task ApplyWantStatesAsync(string reason)
+    {
+        var currentCharacterContentId = FindApplicableContentIdFromGameState();
+
+        Log.Information("Getting want states... (reason={Reason}, cid={ContentId})", reason, currentCharacterContentId);
+
+        List<ProfilePluginEntry> wantActive;
+        using (this.profilesLock.EnterScope())
+        {
+            wantActive = this.profiles
+                             .Where(x => x.IsEnabled && x.CheckWantsActiveFromGameState(currentCharacterContentId ?? 0))
+                             .SelectMany(profile => profile.Plugins.Where(plugin => profile.WantsPlugin(plugin.WorkingPluginId) == true))
+                             .Distinct().ToList();
+        }
+
+        foreach (var profilePluginEntry in wantActive)
+        {
+            Log.Information("\t=> Want {Name}({WorkingPluginId})", profilePluginEntry.InternalName, profilePluginEntry.WorkingPluginId);
+        }
+
+        Log.Information("Applying want states... (reason={Reason})", reason);
+
+        var tasks = new List<Task>();
+
+        var pm = Service<PluginManager>.Get();
+        var bootPaths = pm.PendingBootPlugins.Select(x => x.DllFile.FullName).ToHashSet();
+        foreach (var installedPlugin in pm.InstalledPlugins)
+        {
+            if (bootPaths.Contains(installedPlugin.DllFile.FullName))
+            {
+                Log.Information("\t=> {Name} still loading from boot, skipping for now", installedPlugin.Manifest.InternalName);
+                continue;
+            }
+
+            var wantThis = wantActive.Any(x => x.WorkingPluginId == installedPlugin.EffectiveWorkingPluginId);
+            switch (wantThis)
+            {
+                case true when !installedPlugin.IsLoaded:
+                    if (installedPlugin.ApplicableForAutomaticLoads)
+                    {
+                        Log.Information("\t=> Enabling {Name}", installedPlugin.Manifest.InternalName);
+                        tasks.Add(installedPlugin.LoadAsync(PluginLoadReason.Installer));
+                    }
+                    else
+                    {
+                        Log.Warning("\t=> {Name} wanted active, but not applicable", installedPlugin.Manifest.InternalName);
+                    }
+
+                    break;
+                case false when installedPlugin.IsLoaded:
+                    Log.Information("\t=> Disabling {Name}", installedPlugin.Manifest.InternalName);
+                    tasks.Add(installedPlugin.UnloadAsync());
+                    break;
+            }
+        }
+
+        // This is probably not ideal... Might need to rethink the error handling strategy for this.
+        try
+        {
+            await Task.WhenAll(tasks.ToArray());
+        }
+        catch (Exception e)
+        {
+            Log.Error(e, "Couldn't apply state for one or more plugins");
+        }
+
+        Log.Information("Applied! (reason={Reason})", reason);
+    }
 
     private string GenerateUniqueProfileName(string startingWith)
     {

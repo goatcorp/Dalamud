@@ -286,8 +286,6 @@ internal class PluginCategoryManager
         this.mapPluginCategories.Clear();
 
         var groupAvail = Array.Find(this.groupList, x => x.GroupKind == GroupKind.Available);
-        var prevCategoryIds = new List<CategoryKind>();
-        prevCategoryIds.AddRange(groupAvail.Categories);
 
         var categoryList = new List<CategoryKind>();
         var allCategoryIndices = new List<int>();
@@ -343,13 +341,6 @@ internal class PluginCategoryManager
 
         // Hidden at the end
         groupAvail.Categories.Add(CategoryKind.Hidden);
-
-        // compare with prev state and mark as dirty if needed
-        var noCategoryChanges = prevCategoryIds.SequenceEqual(groupAvail.Categories);
-        if (!noCategoryChanges)
-        {
-            this.isContentDirty = true;
-        }
     }
 
     /// <summary>

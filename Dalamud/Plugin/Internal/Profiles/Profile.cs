@@ -126,8 +126,14 @@ internal class Profile
     /// <summary>
     /// Gets all plugins declared in this profile.
     /// </summary>
-    public IEnumerable<ProfilePluginEntry> Plugins =>
-        this.modelV1.Plugins.Select(x => new ProfilePluginEntry(x.InternalName, x.WorkingPluginId, x.IsEnabled));
+    public IEnumerable<ProfilePluginEntry> Plugins
+    {
+        get
+        {
+            using (this.profileLock.EnterScope())
+                return this.modelV1.Plugins.Select(x => new ProfilePluginEntry(x.InternalName, x.WorkingPluginId, x.IsEnabled)).ToList();
+        }
+    }
 
     /// <summary>
     /// Gets this profile's underlying model.
@@ -293,6 +299,37 @@ internal class Profile
 
         if (apply)
             await this.manager.ApplyAllWantStatesAsync("RemoveAsync");
+    }
+
+    /// <summary>
+    /// Point an entry of this profile to another installation of the same plugin while keeping its state. Does not apply.
+    /// </summary>
+    /// <param name="internalName">The internal name of the plugin.</param>
+    /// <param name="oldWorkingPluginId">The ID the entry currently has.</param>
+    /// <param name="newWorkingPluginId">The ID of the installed plugin.</param>
+    /// <exception cref="PluginNotFoundException">Thrown if the entry is not present in the profile.</exception>
+    /// <returns>A <see cref="Task"/> representing the asynchronous operation.</returns>
+    public async Task RelinkAsync(string internalName, Guid oldWorkingPluginId, Guid newWorkingPluginId)
+    {
+        using (this.profileLock.EnterScope())
+        {
+            var entry = this.modelV1.Plugins.FirstOrDefault(x => x.InternalName == internalName && x.WorkingPluginId == oldWorkingPluginId)
+                ?? throw new PluginNotFoundException(internalName);
+
+            if (this.modelV1.Plugins.Any(x => x.WorkingPluginId == newWorkingPluginId))
+                this.modelV1.Plugins.Remove(entry);
+            else
+                entry.WorkingPluginId = newWorkingPluginId;
+        }
+
+        Log.Information("Relinked plugin {Plugin} from {OldGuid} to {NewGuid} in profile {Profile}", internalName, oldWorkingPluginId, newWorkingPluginId, this.Guid);
+
+        this.ClearEphemeralOverride(oldWorkingPluginId);
+
+        if (!this.IsDefaultProfile && this.manager.IsInDefaultProfile(newWorkingPluginId))
+            await this.manager.DefaultProfile.RemoveAsync(newWorkingPluginId, false);
+
+        Service<DalamudConfiguration>.Get().QueueSave();
     }
 
     /// <summary>

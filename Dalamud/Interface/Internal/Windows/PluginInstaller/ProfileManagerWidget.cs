@@ -167,6 +167,7 @@ internal class ProfileManagerWidget
     {
         var didAny = false;
         var profman = Service<ProfileManager>.Get();
+        var pluginsReady = Service<PluginManager>.Get().BootPluginsReady;
 
         if (ImGuiComponents.IconButton(FontAwesomeIcon.Plus))
             profman.AddNewProfile();
@@ -221,10 +222,15 @@ internal class ProfileManagerWidget
                     continue;
 
                 var isEnabled = profile.IsEnabled;
-                if (ImGuiComponents.ToggleButton($"###toggleButton{profile.Guid}", ref isEnabled))
+                using (ImRaii.Disabled(!pluginsReady))
                 {
-                    Task.Run(() => profile.SetStateAsync(isEnabled))
-                        .ContinueWith(this.installer.DisplayErrorContinuation, Locs.ErrorCouldNotChangeState);
+                    if (ImGuiComponents.ToggleButton($"###toggleButton{profile.Guid}", ref isEnabled))
+                    {
+                        Task.Run(() => profile.SetStateAsync(isEnabled))
+                            .ContinueWith(this.installer.DisplayErrorContinuation, Locs.ErrorCouldNotChangeState);
+                    }
+
+                    PluginInstallerWindow.DrawBootTooltip();
                 }
 
                 ImGui.SameLine();
@@ -394,6 +400,8 @@ internal class ProfileManagerWidget
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(Locs.CopyToClipboardHint);
 
+        using var bootDisabled = ImRaii.Disabled(!pm.BootPluginsReady);
+
         ImGui.SameLine();
         ImGuiHelpers.ScaledDummy(5);
         ImGui.SameLine();
@@ -418,6 +426,8 @@ internal class ProfileManagerWidget
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(Locs.DeleteProfileHint);
 
+        PluginInstallerWindow.DrawBootTooltip();
+
         ImGui.SameLine();
         ImGuiHelpers.ScaledDummy(5);
         ImGui.SameLine();
@@ -427,6 +437,8 @@ internal class ProfileManagerWidget
         {
             profile.Name = this.profileNameEdit;
         }
+
+        PluginInstallerWindow.DrawBootTooltip();
 
         ImGui.SameLine();
         ImGui.SetCursorPosX(windowSize.X - (ImGui.GetFrameHeight() * 1.55f * ImGuiHelpers.GlobalScale));
@@ -440,6 +452,8 @@ internal class ProfileManagerWidget
 
         if (ImGui.IsItemHovered())
             ImGui.SetTooltip(Locs.TooltipEnableDisable);
+
+        PluginInstallerWindow.DrawBootTooltip();
 
         ImGui.Separator();
 
@@ -460,6 +474,8 @@ internal class ProfileManagerWidget
             ImGui.EndCombo();
         }
 
+        PluginInstallerWindow.DrawBootTooltip();
+
         ImGuiHelpers.ScaledDummy(5);
 
         var model = (ProfileModelV1)profile.Model;
@@ -468,6 +484,8 @@ internal class ProfileManagerWidget
         ImGui.Checkbox(
             Locs.EnableForSpecificCharacters,
             ref enableForCharacters);
+
+        PluginInstallerWindow.DrawBootTooltip();
 
         if (enableForCharacters != model.EnableForCharacters)
         {
@@ -516,6 +534,8 @@ internal class ProfileManagerWidget
 
                     if (ImGui.IsItemHovered())
                         ImGui.SetTooltip(Loc.Localize("ProfileManagerRemoveCharacter", "Remove character"));
+
+                    PluginInstallerWindow.DrawBootTooltip();
 
                     ImGui.TableSetColumnIndex(1);
                     string characterDisplay;
@@ -567,6 +587,8 @@ internal class ProfileManagerWidget
                             this.installer.DisplayErrorContinuation(t, Locs.ErrorCouldNotChangeState);
                         });
                 }
+
+                PluginInstallerWindow.DrawBootTooltip();
             }
             else
             {
@@ -626,7 +648,8 @@ internal class ProfileManagerWidget
                     ImGui.Image(pic.DefaultIcon.Handle, new Vector2(pluginLineHeight));
                     ImGui.SameLine();
 
-                    var text = Locs.NotInstalled(profileEntry.InternalName);
+                    var isPending = pm.PendingBootPlugins.Any(x => x.Manifest.InternalName == profileEntry.InternalName);
+                    var text = isPending ? Locs.StillLoading(profileEntry.InternalName) : Locs.NotInstalled(profileEntry.InternalName);
                     var textHeight = ImGui.CalcTextSize(text);
                     var before = ImGui.GetCursorPos();
 
@@ -646,9 +669,9 @@ internal class ProfileManagerWidget
                                 FontAwesomeIcon.Check,
                                 "Yes, use this one"))
                         {
-                            profileEntry.WorkingPluginId = firstAvailableInstalled.EffectiveWorkingPluginId;
                             Task.Run(async () =>
                                 {
+                                    await profile.RelinkAsync(profileEntry.InternalName, profileEntry.WorkingPluginId, firstAvailableInstalled.EffectiveWorkingPluginId);
                                     await profman.ApplyAllWantStatesAsync("Match plugin");
                                 })
                                 .ContinueWith(t =>
@@ -656,6 +679,8 @@ internal class ProfileManagerWidget
                                     this.installer.DisplayErrorContinuation(t, Locs.ErrorCouldNotChangeState);
                                 });
                         }
+
+                        PluginInstallerWindow.DrawBootTooltip();
                     }
                     else if (installable != null)
                     {
@@ -671,6 +696,8 @@ internal class ProfileManagerWidget
 
                         if (ImGui.IsItemHovered())
                             ImGui.SetTooltip(Locs.InstallPlugin);
+
+                        PluginInstallerWindow.DrawBootTooltip();
                     }
 
                     ImGui.SetCursorPos(before);
@@ -687,6 +714,8 @@ internal class ProfileManagerWidget
                         .ContinueWith(this.installer.DisplayErrorContinuation, Locs.ErrorCouldNotChangeState);
                 }
 
+                PluginInstallerWindow.DrawBootTooltip();
+
                 ImGui.SameLine();
                 ImGui.SetCursorPosX(contentRegionMaxX - (ImGuiHelpers.GlobalScale * 30 * btnOffset) - 5);
                 ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (pluginLineHeight / 2) - (ImGui.GetFrameHeight() / 2));
@@ -698,6 +727,8 @@ internal class ProfileManagerWidget
 
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip(Locs.RemovePlugin);
+
+                PluginInstallerWindow.DrawBootTooltip();
 
                 // Separator if not the last item
                 if (profileEntry != profile.Plugins.Last())
@@ -728,6 +759,8 @@ internal class ProfileManagerWidget
 
             if (ImGuiComponents.IconButton(FontAwesomeIcon.Plus))
                 wantPluginAddPopup = true;
+
+            PluginInstallerWindow.DrawBootTooltip();
 
             ImGui.SameLine();
             ImGuiHelpers.ScaledDummy(5);
@@ -851,6 +884,9 @@ internal class ProfileManagerWidget
 
         public static string NotInstalled(string name) =>
             Loc.Localize("ProfileManagerNotInstalled", "{0} (Not Installed)").Format(name);
+
+        public static string StillLoading(string name) =>
+            Loc.Localize("ProfileManagerStillLoading", "{0} (Loading)").Format(name);
 
         public static string InNCollections(int count) =>
             Loc.Localize("ProfileManagerPickerInNCollections", "(in {0} other collections)").Format(count);

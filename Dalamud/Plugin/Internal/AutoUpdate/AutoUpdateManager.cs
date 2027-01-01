@@ -456,6 +456,7 @@ internal class AutoUpdateManager : IServiceType
                                     .Where(
                                         p =>
                                             !p.InstalledPlugin.IsDev && // Never update dev-plugins
+                                            p.InstalledPlugin.State is not (PluginState.Loading or PluginState.Unloading) &&
                                             (p.InstalledPlugin.IsWantedByAnyProfile || this.config.UpdateDisabledPlugins) && // Never update plugins that are not wanted by any profile(not enabled)
                                             !p.InstalledPlugin.Manifest.ScheduledForDeletion); // Never update plugins that we want to get rid of
 
@@ -499,7 +500,7 @@ internal class AutoUpdateManager : IServiceType
 
     private bool IsPluginManagerReady()
     {
-        return this.pluginManager.ReposReady && this.pluginManager.PluginsReady && !this.pluginManager.SafeMode;
+        return this.pluginManager.ReposReady && this.pluginManager.BootPluginsReady && !this.pluginManager.SafeMode;
     }
 
     private static class Locs

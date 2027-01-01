@@ -108,7 +108,7 @@ internal class PluginRepository
     public async Task ReloadAsync()
     {
         this.State = PluginRepositoryState.InProgress;
-        this.PluginMaster = new List<RemotePluginManifest>().AsReadOnly();
+        this.PluginMaster ??= ReadOnlyCollection<RemotePluginManifest>.Empty;
 
         try
         {
@@ -153,6 +153,7 @@ internal class PluginRepository
             else if (this.IsThirdParty)
             {
                 Log.Warning("Official repository not loaded - couldn't check for overrides!");
+                this.PluginMaster = ReadOnlyCollection<RemotePluginManifest>.Empty;
                 this.State = PluginRepositoryState.Fail;
                 return;
             }
@@ -174,6 +175,7 @@ internal class PluginRepository
         catch (Exception ex)
         {
             Log.Error(ex, $"PluginMaster failed: {this.PluginMasterUrl}");
+            this.PluginMaster = ReadOnlyCollection<RemotePluginManifest>.Empty;
             this.State = PluginRepositoryState.Fail;
         }
     }

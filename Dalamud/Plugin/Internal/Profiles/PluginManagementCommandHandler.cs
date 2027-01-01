@@ -199,6 +199,9 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
                 ? Loc.Localize("ProfileCommandsEnabling", "Enabling collection \"{0}\"...").Format(profile.Name)
                 : Loc.Localize("ProfileCommandsDisabling", "Disabling collection \"{0}\"...").Format(profile.Name));
 
+        if (!this.pluginManager.BootPluginsReady)
+            this.chat.Print(Loc.Localize("ProfileCommandsWaitingForBoot", "Some plugins are still loading. This command may not run right-away."));
+
         Task.Run(() => this.profileManager.ApplyAllWantStatesAsync("Command")).ContinueWith(t =>
         {
             if (!t.IsCompletedSuccessfully && t.Exception != null)
@@ -219,6 +222,10 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
         if (plugin == null)
             return true;
 
+        // Defer if this plugin is busy right now
+        if (this.IsPluginBusy(plugin))
+            return false;
+
         switch (plugin.State)
         {
             // Ignore if the plugin is in a fail state
@@ -232,10 +239,6 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
             case PluginState.Unloaded when operation == PluginCommandOperation.Disable:
                 this.chat.Print(Loc.Localize("PluginCommandsAlreadyDisabled", "Plugin \"{0}\" is already disabled.").Format(plugin.Name));
                 return true;
-
-            // Defer if this plugin is busy right now
-            case PluginState.Loading or PluginState.Unloading:
-                return false;
         }
 
         void Continuation(Task t, string onSuccess, string onError)
@@ -309,8 +312,6 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
                 this.chat.Print(Loc.Localize("PluginCommandsDisabling", "Disabling plugin \"{0}\"...").Format(plugin.Name));
                 Task.Run(async () =>
                     {
-                        await plugin.UnloadAsync();
-
                         if (operation == PluginCommandOperation.DisableEphemeral)
                         {
                             applicableProfile.SetEphemeralOverride(plugin.EffectiveWorkingPluginId, false);
@@ -319,6 +320,8 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
                         {
                             await applicableProfile.AddOrUpdateAsync(plugin.EffectiveWorkingPluginId, plugin.Manifest.InternalName, false, false);
                         }
+
+                        await plugin.UnloadAsync();
                     })
                     .ContinueWith(t => Continuation(t,
                                       Loc.Localize("PluginCommandsDisableSuccess", "Plugin \"{0}\" disabled.").Format(plugin.Name),
@@ -330,6 +333,16 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
         }
 
         return true;
+    }
+
+    private bool IsPluginBusy(LocalPlugin plugin)
+        => plugin.State is PluginState.Loading or PluginState.Unloading ||
+           this.pluginManager.PendingBootPlugins.Any(x => x.DllFile.FullName == plugin.DllFile.FullName);
+
+    private void PrintIfDeferred(LocalPlugin plugin, string intention)
+    {
+        if (this.IsPluginBusy(plugin))
+            this.chat.Print(Loc.Localize("PluginCommandsDeferred", "Plugin \"{0}\" is still loading or unloading. {1}").Format(plugin.Name, intention));
     }
 
     private void FrameworkOnUpdate(IFramework framework1)
@@ -399,6 +412,9 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
         if (plugin == null)
             return;
 
+        this.PrintIfDeferred(plugin,
+            Loc.Localize("PluginCommandsDeferredEnable", "It will be enabled after the process completes."));
+
         var target = new PluginTarget(plugin.EffectiveWorkingPluginId);
         this.commandQueue
             .RemoveAll(x => x.Target == target);
@@ -411,6 +427,9 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
         if (plugin == null)
             return;
 
+        this.PrintIfDeferred(plugin,
+            Loc.Localize("PluginCommandsDeferredDisable", "It will be disabled after the process completes."));
+
         var target = new PluginTarget(plugin.EffectiveWorkingPluginId);
         this.commandQueue
             .RemoveAll(x => x.Target == target);
@@ -422,6 +441,9 @@ internal class PluginManagementCommandHandler : IInternalDisposableService
         var plugin = this.ValidatePluginName(arguments);
         if (plugin == null)
             return;
+
+        this.PrintIfDeferred(plugin,
+            Loc.Localize("PluginCommandsDeferredToggle", "It will be toggled after the process completes."));
 
         var target = new PluginTarget(plugin.EffectiveWorkingPluginId);
         this.commandQueue
