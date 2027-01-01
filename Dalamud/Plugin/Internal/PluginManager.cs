@@ -251,6 +251,11 @@ internal class PluginManager : IInternalDisposableService
     public bool BootPluginsKnown { get; private set; }
 
     /// <summary>
+    /// Gets a value indicating whether all installed plugins could be read. This is only meaningful once <see cref="BootPluginsReady"/> is set.
+    /// </summary>
+    public bool IsPluginListComplete { get; private set; }
+
+    /// <summary>
     /// Gets a value indicating whether all added repos are not in progress.
     /// </summary>
     public bool ReposReady => this.repoRefreshTask is { IsCompleted: true };
@@ -274,6 +279,8 @@ internal class PluginManager : IInternalDisposableService
     /// Gets a tracker for plugins that are loading at startup, used to display information to the user.
     /// </summary>
     public StartupLoadTracker? StartupLoadTracking { get; private set; }
+
+    private bool CanPruneOrphans => this.BootPluginsReady && this.IsPluginListComplete;
 
     /// <summary>
     /// Gets a value indicating whether the given repo manifest should be visible to the user.
@@ -503,6 +510,7 @@ internal class PluginManager : IInternalDisposableService
     {
         var pluginDefs = new List<PluginDef>();
         var devPluginDefs = new List<PluginDef>();
+        var hasUnreadablePlugins = false;
 
         if (!this.pluginDirectory.Exists)
             this.pluginDirectory.Create();
@@ -518,6 +526,7 @@ internal class PluginManager : IInternalDisposableService
             catch (Exception ex)
             {
                 Log.Error(ex, "Could not list versions for plugin: {Name}", pluginDir.Name);
+                hasUnreadablePlugins = true;
                 continue;
             }
 
@@ -564,6 +573,7 @@ internal class PluginManager : IInternalDisposableService
             if (versionsDefs.Count == 0)
             {
                 Log.Verbose("No versions found for plugin: {Name}", pluginDir.Name);
+                hasUnreadablePlugins |= versionDirs.Length != 0;
                 continue;
             }
 
@@ -574,6 +584,7 @@ internal class PluginManager : IInternalDisposableService
             catch (Exception ex)
             {
                 Log.Error(ex, "Couldn't choose best version for plugin: {Name}", pluginDir.Name);
+                hasUnreadablePlugins = true;
             }
         }
 
@@ -635,6 +646,7 @@ internal class PluginManager : IInternalDisposableService
         using (this.pluginListLock.EnterScope())
             this.pendingBootPluginsList.AddRange(pluginDefs);
 
+        this.IsPluginListComplete = !hasUnreadablePlugins;
         this.BootPluginsKnown = true;
 
         async Task LoadPluginOnBoot(string logPrefix, PluginDef pluginDef, CancellationToken token)
@@ -1430,7 +1442,7 @@ internal class PluginManager : IInternalDisposableService
             {
                 // Only remove entries from the default profile that are NOT currently tied to an active LocalPlugin
                 var guidsToRemove = this.profileManager.DefaultProfile.Plugins
-                                        .Where(_ => this.BootPluginsReady)
+                                        .Where(_ => this.CanPruneOrphans)
                                         .Where(x => this.InstalledPlugins.All(y => y.EffectiveWorkingPluginId != x.WorkingPluginId))
                                         .Select(x => x.WorkingPluginId)
                                         .ToArray();
@@ -1605,7 +1617,7 @@ internal class PluginManager : IInternalDisposableService
         var installedIds = this.InstalledPlugins.Select(x => x.EffectiveWorkingPluginId).ToHashSet();
 
         // GC plugins which we don't have anymore
-        if (this.BootPluginsReady)
+        if (this.CanPruneOrphans)
         {
             foreach (var id in changelogs.Keys.Where(x => !installedIds.Contains(x)))
                 changelogs.TryRemove(id, out _);
@@ -1876,6 +1888,7 @@ internal class PluginManager : IInternalDisposableService
             catch (Exception ex)
             {
                 Log.Error(ex, "Could not add skipped plugin {Name}", def.Manifest.InternalName);
+                this.IsPluginListComplete = false;
             }
         }
 

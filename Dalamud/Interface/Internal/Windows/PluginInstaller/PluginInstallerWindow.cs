@@ -1508,7 +1508,7 @@ internal class PluginInstallerWindow : Window, IDisposable
             var pendingNames = this.pendingBootPlugins.Select(def => def.Manifest.Name ?? def.DllFile.Name).ToArray();
             DrawBannerSection(Locs.LoadingIndicator_ManagerLoadingPluginsTitle, pendingNames);
 
-            if (DateTime.Now - this.timeLoaded > TimeSpan.FromSeconds(30))
+            if (DateTime.Now - this.timeLoaded > TimeSpan.FromSeconds(120))
                 DrawSlowBootWarning();
         }
 
@@ -1880,6 +1880,7 @@ internal class PluginInstallerWindow : Window, IDisposable
     private void DrawPluginCategoryContent()
     {
         this.DrawFailedRepos();
+        this.DrawUnreadablePlugins();
         if (!this.categoryManager.IsSelectionValid)
         {
             return;
@@ -2324,6 +2325,16 @@ internal class PluginInstallerWindow : Window, IDisposable
 
             ImGui.TextColored(ImGuiColors.ErrorForeground, aggFailText);
         }
+    }
+
+    private void DrawUnreadablePlugins()
+    {
+        // TODO: Show which? Button to clean up? Show per plugin if we can still associate them with manifests? Add "ghost entries" that don't have a manifest but offer cleanup?
+        var pluginManager = Service<PluginManager>.Get();
+        if (!pluginManager.BootPluginsReady || pluginManager.IsPluginListComplete)
+            return;
+
+        ImGui.TextColoredWrapped(ImGuiColors.ErrorForeground, Locs.TabBody_UnreadablePlugins);
     }
 
     private bool DrawPluginCollapsingHeader(string label, LocalPlugin? plugin, IPluginManifest manifest, PluginHeaderFlags flags, Action drawContextMenuAction, string entryId)
@@ -4649,6 +4660,8 @@ internal class PluginInstallerWindow : Window, IDisposable
         public static string TabBody_LoadingPlugins => Loc.Localize("InstallerLoading", "Loading plugins...");
 
         public static string TabBody_DownloadFailed => Loc.Localize("InstallerDownloadFailed", "Download failed.");
+
+        public static string TabBody_UnreadablePlugins => Loc.Localize("InstallerUnreadablePlugins", "Some installed plugins could not be read. Please check the logs for errors or reach out for help.");
 
         public static string TabBody_SafeMode => Loc.Localize("InstallerSafeMode", "Dalamud is running in Plugin Safe Mode, restart to activate plugins.");
 
