@@ -29,8 +29,6 @@ namespace Dalamud.Game.Tooltip;
 [ServiceManager.EarlyLoadedService]
 internal class Tooltip : IInternalDisposableService
 {
-    private const string ItemDetailAddonName = "ItemDetail";
-
     // TODO Move to CS
     private const int HintOffsetField = 0x390;
     private const short DefaultHintOffset = -14;
@@ -61,8 +59,8 @@ internal class Tooltip : IInternalDisposableService
     [ServiceManager.ServiceConstructor]
     private Tooltip()
     {
-        this.preRequestedUpdateListener = new AddonLifecycleEventListener(AddonEvent.PreRequestedUpdate, ItemDetailAddonName, this.OnItemDetailPreRequestedUpdate);
-        this.postRequestedUpdateListener = new AddonLifecycleEventListener(AddonEvent.PostRequestedUpdate, ItemDetailAddonName, this.OnItemDetailPostRequestedUpdate);
+        this.preRequestedUpdateListener = new AddonLifecycleEventListener(AddonEvent.PreRequestedUpdate, "ItemDetail", this.OnItemDetailPreRequestedUpdate);
+        this.postRequestedUpdateListener = new AddonLifecycleEventListener(AddonEvent.PostRequestedUpdate, "ItemDetail", this.OnItemDetailPostRequestedUpdate);
 
         this.addonLifecycle.RegisterListener(this.preRequestedUpdateListener);
         this.addonLifecycle.RegisterListener(this.postRequestedUpdateListener);
@@ -145,7 +143,7 @@ internal class Tooltip : IInternalDisposableService
             return;
         }
 
-        var addon = unitManager->GetAddonByName(ItemDetailAddonName);
+        var addon = unitManager->GetAddonByName("ItemDetail"u8);
         if (addon is null)
         {
             return;

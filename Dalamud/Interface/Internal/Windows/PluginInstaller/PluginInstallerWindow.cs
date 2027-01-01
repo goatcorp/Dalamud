@@ -1108,7 +1108,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
     private void DrawTestingWarningModal()
     {
-        var modalTitle = Locs.TestingWarningModal_Title;
+        var modalTitle = Locs.TestingWarningModal_Title + "###InstallerTestingWarning";
 
         if (ImGui.BeginPopupModal(modalTitle, ref this.testingWarningModalDrawing, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
         {
@@ -1150,7 +1150,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
     private void DrawDeletePluginConfigWarningModal()
     {
-        var modalTitle = Locs.DeletePluginConfigWarningModal_Title;
+        var modalTitle = Locs.DeletePluginConfigWarningModal_Title + "###InstallerDeletePluginConfigWarning";
 
         if (ImGui.BeginPopupModal(modalTitle, ref this.deletePluginConfigWarningModalDrawing, ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.NoScrollbar))
         {
@@ -4828,7 +4828,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         #region Testing Warning Modal
 
-        public static string TestingWarningModal_Title => Loc.Localize("InstallerTestingWarning", "Warning###InstallerTestingWarning");
+        public static string TestingWarningModal_Title => Loc.Localize("InstallerTestingWarning", "Warning");
 
         public static string TestingWarningModal_DowngradeBody => Loc.Localize("InstallerTestingWarningDowngradeBody", "Take care! If you opt out of testing for a plugin, you will remain on the testing version until it is deleted and reinstalled, or the non-testing version of the plugin is updated.\nKeep in mind that you may lose the settings for this plugin if you downgrade manually.");
 
@@ -4836,7 +4836,7 @@ internal class PluginInstallerWindow : Window, IDisposable
 
         #region Delete Plugin Config Warning Modal
 
-        public static string DeletePluginConfigWarningModal_Title => Loc.Localize("InstallerDeletePluginConfigWarning", "Warning###InstallerDeletePluginConfigWarning");
+        public static string DeletePluginConfigWarningModal_Title => Loc.Localize("InstallerDeletePluginConfigWarning", "Warning");
 
         public static string DeletePluginConfigWarningModal_ExplainTesting() => Loc.Localize("InstallerDeletePluginConfigWarningExplainTesting", "Do not select this option if you are only trying to disable testing!");
 
