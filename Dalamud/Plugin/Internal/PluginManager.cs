@@ -1065,7 +1065,7 @@ internal class PluginManager : IInternalDisposableService
 
         if (!dryRun)
         {
-            if (plugin.State is PluginState.Loading or PluginState.Unloading)
+            if (IsBusy(plugin))
             {
                 Log.Error("Can't update {Name} while it is loading or unloading", plugin.Manifest.Name);
                 updateStatus.Status = PluginUpdateStatus.StatusKind.Busy;
@@ -1082,6 +1082,14 @@ internal class PluginManager : IInternalDisposableService
             {
                 Log.Error(ex, "Error during download (update)");
                 updateStatus.Status = PluginUpdateStatus.StatusKind.FailedDownload;
+                return updateStatus;
+            }
+
+            // Something else may have started loading or unloading it during the download
+            if (IsBusy(plugin))
+            {
+                Log.Error("Aborting update for {Name} since it started loading or unloading during the download", plugin.Manifest.Name);
+                updateStatus.Status = PluginUpdateStatus.StatusKind.Busy;
                 return updateStatus;
             }
 
@@ -1320,6 +1328,8 @@ internal class PluginManager : IInternalDisposableService
             }
         }
     }
+
+    private static bool IsBusy(LocalPlugin plugin) => plugin.State is PluginState.Loading or PluginState.Unloading;
 
     private static LocalPluginManifest? TryLoadManifest(FileInfo manifestFile)
     {
@@ -1744,7 +1754,7 @@ internal class PluginManager : IInternalDisposableService
 
             if (pluginToReplace != null)
             {
-                if (pluginToReplace.IsLoaded)
+                if (pluginToReplace.IsLoaded || IsBusy(pluginToReplace))
                     throw new InvalidOperationException("Plugin must be unloaded before it can be replaced");
 
                 if (!this.installedPluginsList.Remove(pluginToReplace))
