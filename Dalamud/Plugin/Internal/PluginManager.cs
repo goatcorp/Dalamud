@@ -1481,6 +1481,10 @@ internal class PluginManager : IInternalDisposableService
         var tempOutputDir = new DirectoryInfo(FilesystemUtil.GetTempFileName());
         var outputDir = new DirectoryInfo(Path.Combine(pluginVersionsDir.FullName, version?.ToString() ?? string.Empty));
 
+        // TODO: Something makes me think that the fact that this can happen at all is bad, we should have caught this earlier
+        // and thrown 
+        this.ParanoiaValidatePluginNotBusy(outputDir);
+
         FilesystemUtil.DeleteAndRecreateDirectory(tempOutputDir);
         FilesystemUtil.DeleteAndRecreateDirectory(outputDir);
 
@@ -1604,6 +1608,23 @@ internal class PluginManager : IInternalDisposableService
         {
             tempOutputDir.Delete(true);
         }
+    }
+
+    /// <summary>
+    /// Ensure that no installed plugin or boot load plugin is in a directory we are about to overwrite.
+    /// </summary>
+    /// <param name="directory">The directory to check.</param>
+    /// <exception cref="InvalidPluginOperationException">Thrown if the directory is in use.</exception>
+    private void ParanoiaValidatePluginNotBusy(DirectoryInfo directory)
+    {
+        using var scope = this.pluginListLock.EnterScope();
+
+        var isInUse = this.installedPluginsList.Select(plugin => plugin.DllFile)
+                          .Concat(this.pendingBootPluginsList.Select(def => def.DllFile))
+                          .Any(dll => string.Equals(dll.DirectoryName, directory.FullName, StringComparison.OrdinalIgnoreCase));
+
+        if (isInUse)
+            throw new InvalidPluginOperationException($"Unable to install to {directory.FullName} since the location is busy");
     }
 
     /// <summary>

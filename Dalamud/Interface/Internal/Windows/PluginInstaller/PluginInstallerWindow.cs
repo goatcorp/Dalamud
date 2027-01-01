@@ -177,14 +177,11 @@ internal class PluginInstallerWindow : Window, IDisposable
         {
             var pluginManager = pluginManagerTask.Result;
 
-            // For debugging
-            if (pluginManager.BootPluginsReady)
-                this.OnInstalledPluginsChanged();
-
             this.dalamudChangelogManager = new(pluginManager);
 
             pluginManager.OnAvailablePluginsChanged += this.OnAvailablePluginsChanged;
             pluginManager.OnInstalledPluginsChanged += this.OnInstalledPluginsChanged;
+            this.OnInstalledPluginsChanged();
 
             for (var i = 0; i < this.testerImagePaths.Length; i++)
             {
