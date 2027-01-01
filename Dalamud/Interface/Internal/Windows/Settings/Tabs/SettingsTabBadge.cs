@@ -23,6 +23,8 @@ internal sealed class SettingsTabBadge : SettingsTab
 
     public override SettingsOpenKind Kind => SettingsOpenKind.Badge;
 
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.Medal;
+
     public override SettingsEntry[] Entries { get; } =
     [
         new SettingsEntry<bool>(

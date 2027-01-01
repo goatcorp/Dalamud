@@ -59,7 +59,7 @@ internal sealed unsafe class NativeOverlay : IInternalDisposableService, INative
         var unitManager = RaptureAtkUnitManager.Instance();
         if (unitManager is not null)
         {
-            if (unitManager->GetAddonByName("NamePlate") is not null)
+            if (unitManager->GetAddonByName("NamePlate"u8) is not null)
             {
                 Service<Framework>.Get().RunOnFrameworkThread(this.OpenAllOverlays);
             }

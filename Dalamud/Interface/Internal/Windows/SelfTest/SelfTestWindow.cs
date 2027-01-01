@@ -110,6 +110,7 @@ internal class SelfTestWindow : Window
 
             if (ImGuiComponents.IconButton(FontAwesomeIcon.StepForward))
             {
+                this.FinishStep(this.currentStep);
                 this.currentStep.Reset();
                 this.MoveToNextTest();
                 this.scrollToStep = this.currentStep;
@@ -286,14 +287,19 @@ internal class SelfTestWindow : Window
 
         foreach (var agingStep in this.visibleSteps)
         {
-            try
-            {
-                agingStep.Finish();
-            }
-            catch (Exception ex)
-            {
-                Log.Error(ex, $"Could not clean up AgingStep: {agingStep.Name}");
-            }
+            this.FinishStep(agingStep);
+        }
+    }
+
+    private void FinishStep(SelfTestWithResults step)
+    {
+        try
+        {
+            step.Finish();
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, $"Could not clean up AgingStep: {step.Name}");
         }
     }
 

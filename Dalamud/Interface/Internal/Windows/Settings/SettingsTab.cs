@@ -14,6 +14,8 @@ internal abstract class SettingsTab : IDisposable
 
     public abstract SettingsOpenKind Kind { get; }
 
+    public abstract FontAwesomeIcon Icon { get; }
+
     public bool IsOpen { get; set; } = false;
 
     public virtual void OnOpen()

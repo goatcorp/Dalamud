@@ -204,6 +204,9 @@ safetyhook
 by cursey
 Licensed under the Boost Software License
 
+""Thank You For The Plugins""
+Graciously provided to the Dalamud team by Quackative Blue Mallard XI
+
 Please see licenses.txt for more information.
 
 
@@ -238,6 +241,8 @@ Contribute at: https://github.com/goatcorp/Dalamud
     public override string Title => Loc.Localize("DalamudAbout", "About");
 
     public override SettingsOpenKind Kind => SettingsOpenKind.About;
+
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.InfoCircle;
 
     public override SettingsEntry[] Entries { get; } = [];
 
