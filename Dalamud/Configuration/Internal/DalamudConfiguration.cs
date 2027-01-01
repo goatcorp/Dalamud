@@ -22,6 +22,7 @@ using Dalamud.Logging.Internal;
 using Dalamud.NativeUi.Classes;
 using Dalamud.Plugin.Internal.AutoUpdate;
 using Dalamud.Plugin.Internal.Profiles;
+using Dalamud.Plugin.Services;
 using Dalamud.Storage;
 using Dalamud.Utility;
 using Newtonsoft.Json;
@@ -457,6 +458,11 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Used to show the changelog of the current version when an update is available.
     /// </summary>
     public ConcurrentDictionary<Guid, InstalledPluginChangelog> InstalledPluginChangelogs { get; set; } = new();
+    
+    /// <summary>
+    /// Gets or sets a list of plugins with their own audio settings.
+    /// </summary>
+    public List<PluginAudioPreference> PluginAudioPreferences { get; set; } = [];
 
     /// <summary>
     /// Gets or sets a value indicating whether the FFXIV window should be toggled to immersive mode.
@@ -560,6 +566,16 @@ internal sealed class DalamudConfiguration : IInternalDisposableService
     /// Gets or sets the corner of the title screen that badges are shown from.
     /// </summary>
     public BadgeCorner TitleScreenBadgeCorner { get; set; } = BadgeCorner.TopRight;
+
+    /// <summary>
+    /// Gets or sets the order of plugins using the <see cref="ITooltip"/> service (internal name).
+    /// </summary>
+    public List<string> TooltipOrder { get; set; } = [];
+
+    /// <summary>
+    /// Gets or sets the list of plugins that the user has disabled custom tooltips for (internal name).
+    /// </summary>
+    public List<string> TooltipIgnore { get; set; } = [];
 
     /// <summary>
     /// Load a configuration from the provided path.

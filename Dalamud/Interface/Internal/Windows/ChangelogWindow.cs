@@ -26,7 +26,7 @@ using Dalamud.Storage.Assets;
 using Dalamud.Utility;
 using Dalamud.Utility.Internal;
 
-using FFXIVClientStructs.FFXIV.Client.UI;
+using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 
 namespace Dalamud.Interface.Internal.Windows;
 
@@ -109,7 +109,7 @@ internal sealed class ChangelogWindow : Window, IDisposable
         DalamudAssetManager assets,
         GameGui gameGui,
         Framework framework)
-        : base("What's new in Dalamud?##ChangelogWindow", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse, true)
+        : base("What's new in Dalamud?###ChangelogWindow", ImGuiWindowFlags.NoResize | ImGuiWindowFlags.NoTitleBar | ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse, true)
     {
         this.gameGui = gameGui;
 
@@ -186,6 +186,8 @@ internal sealed class ChangelogWindow : Window, IDisposable
         this.chosenAutoUpdateBehavior = null;
 
         this.currentFtueLevels = Service<DalamudConfiguration>.Get().SeenFtueLevels;
+
+        this.WindowName = Locs.Title + "###ChangelogWindow";
 
         base.OnOpen();
     }
@@ -302,19 +304,19 @@ internal sealed class ChangelogWindow : Window, IDisposable
                 {
                     case State.WindowFadeIn:
                     case State.ExplainerIntro:
-                        ImGuiHelpers.CenteredText("New And Improved");
+                        ImGuiHelpers.CenteredText(Locs.StateExplainerIntro);
                         break;
 
                     case State.ExplainerApiBump:
-                        ImGuiHelpers.CenteredText("Plugin Updates");
+                        ImGuiHelpers.CenteredText(Locs.StateExplainerApiBump);
                         break;
 
                     case State.AskAutoUpdate:
-                        ImGuiHelpers.CenteredText("Auto-Updates");
+                        ImGuiHelpers.CenteredText(Locs.StateAskAutoUpdate);
                         break;
 
                     case State.Links:
-                        ImGuiHelpers.CenteredText("Enjoy!");
+                        ImGuiHelpers.CenteredText(Locs.StateLinks);
                         break;
                 }
             }
@@ -354,7 +356,7 @@ internal sealed class ChangelogWindow : Window, IDisposable
                 {
                     // Draw big, centered next button at the bottom of the window
                     var buttonHeight = 30 * ImGuiHelpers.GlobalScale;
-                    var buttonText = "Next";
+                    var buttonText = Locs.ActionNext;
                     var buttonWidth = ImGui.CalcTextSize(buttonText).X + 40 * ImGuiHelpers.GlobalScale;
                     ImGui.SetCursorPosY(windowSize.Y - buttonHeight - (20 * ImGuiHelpers.GlobalScale));
                     ImGuiHelpers.CenterCursorFor((int)buttonWidth);
@@ -372,24 +374,24 @@ internal sealed class ChangelogWindow : Window, IDisposable
                 {
                     case State.WindowFadeIn:
                     case State.ExplainerIntro:
-                        ImGui.TextWrapped($"Welcome to Dalamud v{Versioning.GetScmVersion()}!");
+                        ImGui.TextWrapped(Locs.ExplainerIntroTitle);
                         ImGuiHelpers.ScaledDummy(5);
                         ImGui.TextWrapped(ChangeLog);
                         ImGuiHelpers.ScaledDummy(5);
-                        ImGui.TextWrapped("This changelog is a quick overview of the most important changes in this version."u8);
-                        ImGui.TextWrapped("Please click next to see a quick guide to updating your plugins."u8);
+                        ImGui.TextWrapped(Locs.ExplainerIntroLine1);
+                        ImGui.TextWrapped(Locs.ExplainerIntroLine2);
 
                         DrawNextButton(State.ExplainerApiBump);
                         break;
 
                     case State.ExplainerApiBump:
-                        ImGui.TextWrapped("Take care! Due to changes in this patch, all of your plugins need to be updated and were disabled automatically."u8);
-                        ImGui.TextWrapped("This is normal and required for major game updates."u8);
+                        ImGui.TextWrapped(Locs.ExplainerApiBumpLine1);
+                        ImGui.TextWrapped(Locs.ExplainerApiBumpLine2);
                         ImGuiHelpers.ScaledDummy(5);
-                        ImGui.TextWrapped("To update your plugins, open the plugin installer and click 'update plugins'. Updated plugins should update and then re-enable themselves."u8);
+                        ImGui.TextWrapped(Locs.ExplainerApiBumpLine3);
                         ImGuiHelpers.ScaledDummy(5);
-                        ImGui.TextWrapped("Please keep in mind that not all of your plugins may already be updated for the new version."u8);
-                        ImGui.TextWrapped("If some plugins are displayed with a red cross in the 'Installed Plugins' tab, they may not yet be available."u8);
+                        ImGui.TextWrapped(Locs.ExplainerApiBumpLine4);
+                        ImGui.TextWrapped(Locs.ExplainerApiBumpLine5);
 
                         ImGuiHelpers.ScaledDummy(15);
 
@@ -438,7 +440,7 @@ internal sealed class ChangelogWindow : Window, IDisposable
 
                         using (ImRaii.PushColor(ImGuiCol.Button, ImGuiColors.DPSRed))
                         {
-                            if (DrawCenteredButton("Enable auto-updates", 30))
+                            if (DrawCenteredButton(Locs.ActionEnableAutoUpdates, 30))
                             {
                                 this.chosenAutoUpdateBehavior = AutoUpdateBehavior.UpdateMainRepo;
                                 GoToNextState(State.Links);
@@ -451,7 +453,7 @@ internal sealed class ChangelogWindow : Window, IDisposable
                         using (var buttonColor = ImRaii.PushColor(ImGuiCol.Button, Vector4.Zero))
                         {
                             buttonColor.Push(ImGuiCol.Border, ImGuiColors.DalamudGrey3);
-                            if (DrawCenteredButton("Disable auto-updates", 25))
+                            if (DrawCenteredButton(Locs.ActionDisableAutoUpdates, 25))
                             {
                                 this.chosenAutoUpdateBehavior = AutoUpdateBehavior.OnlyNotify;
                                 GoToNextState(State.Links);
@@ -461,8 +463,8 @@ internal sealed class ChangelogWindow : Window, IDisposable
                         break;
 
                     case State.Links:
-                        ImGui.TextWrapped("If you note any issues or need help, please check the FAQ, and reach out on our Discord if you need help."u8);
-                        ImGui.TextWrapped("Enjoy your time with the game and Dalamud!"u8);
+                        ImGui.TextWrapped(Locs.LinksLine1);
+                        ImGui.TextWrapped(Locs.LinksLine2);
 
                         ImGuiHelpers.ScaledDummy(45);
 
@@ -473,7 +475,7 @@ internal sealed class ChangelogWindow : Window, IDisposable
                             return ImGuiComponents.IconButtonWithText(icon, text);
                         }
 
-                        if (CenteredIconButton(FontAwesomeIcon.Download, "Open Plugin Installer"))
+                        if (CenteredIconButton(FontAwesomeIcon.Download, Locs.ActionOpenPluginInstaller))
                         {
                             Service<DalamudInterface>.Get().OpenPluginInstaller();
                             this.IsOpen = false;
@@ -483,11 +485,11 @@ internal sealed class ChangelogWindow : Window, IDisposable
                         ImGuiHelpers.ScaledDummy(5);
 
                         ImGuiHelpers.CenterCursorFor(
-                            (int)(ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.Globe, "See the FAQ") +
-                            ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.LaughBeam, "Join our Discord server") +
+                            (int)(ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.Globe, Locs.ActionLinkFaq) +
+                            ImGuiComponents.GetIconButtonWithTextWidth(FontAwesomeIcon.LaughBeam, Locs.ActionLinkDiscord) +
                             (5 * ImGuiHelpers.GlobalScale) +
                             (ImGui.GetStyle().ItemSpacing.X * 4)));
-                        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Globe, "See the FAQ"))
+                        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Globe, Locs.ActionLinkFaq))
                         {
                             Util.OpenLink("https://goatcorp.github.io/faq/");
                         }
@@ -496,20 +498,20 @@ internal sealed class ChangelogWindow : Window, IDisposable
                         ImGuiHelpers.ScaledDummy(5);
                         ImGui.SameLine();
 
-                        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.LaughBeam, "Join our Discord server"))
+                        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.LaughBeam, Locs.ActionLinkDiscord))
                         {
                             Util.OpenLink("https://discord.gg/3NMcUV5");
                         }
 
                         ImGuiHelpers.ScaledDummy(5);
 
-                        if (CenteredIconButton(FontAwesomeIcon.Heart, "Support what we care about"))
+                        if (CenteredIconButton(FontAwesomeIcon.Heart, Locs.ActionLinkSupport))
                         {
                             Util.OpenLink("https://goatcorp.github.io/faq/support");
                         }
 
                         var buttonHeight = 30 * ImGuiHelpers.GlobalScale;
-                        var buttonText = "Close";
+                        var buttonText = Locs.ActionClose;
                         var buttonWidth = ImGui.CalcTextSize(buttonText).X + 40 * ImGuiHelpers.GlobalScale;
                         ImGui.SetCursorPosY(windowSize.Y - buttonHeight - (20 * ImGuiHelpers.GlobalScale));
                         ImGuiHelpers.CenterCursorFor((int)buttonWidth);
@@ -544,7 +546,7 @@ internal sealed class ChangelogWindow : Window, IDisposable
 
             if (ImGui.IsItemHovered())
             {
-                ImGui.SetTooltip("I don't care about this"u8);
+                ImGui.SetTooltip(Locs.ActionCloseHint);
             }
         }
     }
@@ -574,13 +576,10 @@ internal sealed class ChangelogWindow : Window, IDisposable
         if (this.openedThroughEligibility)
             return;
 
-        var isEligible = !this.gameGui.GetAddonByName("_TitleMenu"u8, 1).IsNull;
-
-        var charaSelect = this.gameGui.GetAddonByName("CharaSelect"u8, 1);
-        var charaMake = this.gameGui.GetAddonByName("CharaMake"u8, 1);
-        var titleDcWorldMap = this.gameGui.GetAddonByName("TitleDCWorldMap"u8, 1);
-        if (!charaMake.IsNull || !charaSelect.IsNull || !titleDcWorldMap.IsNull)
-            isEligible = false;
+        var isEligible = !this.gameGui.GetAddonByName("_TitleMenu"u8, 1).IsNull
+            && this.gameGui.GetAddonByName("CharaSelect"u8, 1).IsNull
+            && this.gameGui.GetAddonByName("CharaMake"u8, 1).IsNull
+            && this.gameGui.GetAddonByName("TitleDCWorldMap"u8, 1).IsNull;
 
         if (this.isEligibleSince == null && isEligible)
         {
@@ -600,15 +599,7 @@ internal sealed class ChangelogWindow : Window, IDisposable
 
     private unsafe void ResetMovieTimer()
     {
-        var uiModule = UIModule.Instance();
-        if (uiModule == null)
-            return;
-
-        var agentModule = uiModule->GetAgentModule();
-        if (agentModule == null)
-            return;
-
-        var agentLobby = agentModule->GetAgentLobby();
+        var agentLobby = AgentLobby.Instance();
         if (agentLobby == null)
             return;
 
@@ -622,5 +613,56 @@ internal sealed class ChangelogWindow : Window, IDisposable
             public const string Name = "AutoUpdate";
             public const int AutoUpdateInitial = 1;
         }
+    }
+
+    private static class Locs
+    {
+        public static string Title => Loc.Localize("ChangelogWindowTitle", "What's new in Dalamud?");
+
+        public static string StateExplainerIntro => Loc.Localize("ChangelogWindowStateExplainerIntro", "New And Improved");
+
+        public static string StateExplainerApiBump => Loc.Localize("ChangelogWindowStateExplainerApiBump", "Plugin Updates");
+
+        public static string StateAskAutoUpdate => Loc.Localize("ChangelogWindowStateAskAutoUpdate", "Auto-Updates");
+
+        public static string StateLinks => Loc.Localize("ChangelogWindowStateLinks", "Enjoy!");
+
+        public static string ActionNext => Loc.Localize("ChangelogWindowActionNext", "Next");
+
+        public static string ExplainerIntroTitle => Loc.Localize("ChangelogWindowExplainerIntroTitle", "Welcome to Dalamud v{0}!").Format(Versioning.GetScmVersion());
+
+        public static string ExplainerIntroLine1 => Loc.Localize("ChangelogWindowExplainerIntroLine1", "This changelog is a quick overview of the most important changes in this version.");
+
+        public static string ExplainerIntroLine2 => Loc.Localize("ChangelogWindowExplainerIntroLine2", "Please click next to see a quick guide to updating your plugins.");
+
+        public static string ExplainerApiBumpLine1 => Loc.Localize("ChangelogWindowExplainerApiBumpLine1", "Take care! Due to changes in this patch, all of your plugins need to be updated and were disabled automatically.");
+
+        public static string ExplainerApiBumpLine2 => Loc.Localize("ChangelogWindowExplainerApiBumpLine2", "This is normal and required for major game updates.");
+
+        public static string ExplainerApiBumpLine3 => Loc.Localize("ChangelogWindowExplainerApiBumpLine3", "To update your plugins, open the plugin installer and click 'update plugins'. Updated plugins should update and then re-enable themselves.");
+
+        public static string ExplainerApiBumpLine4 => Loc.Localize("ChangelogWindowExplainerApiBumpLine4", "Please keep in mind that not all of your plugins may already be updated for the new version.");
+
+        public static string ExplainerApiBumpLine5 => Loc.Localize("ChangelogWindowExplainerApiBumpLine5", "If some plugins are displayed with a red cross in the 'Installed Plugins' tab, they may not yet be available.");
+
+        public static string ActionEnableAutoUpdates => Loc.Localize("ChangelogWindowActionEnableAutoUpdates", "Enable auto-updates");
+
+        public static string ActionDisableAutoUpdates => Loc.Localize("ChangelogWindowActionDisableAutoUpdates", "Disable auto-updates");
+
+        public static string LinksLine1 => Loc.Localize("ChangelogWindowLinksLine1", "If you note any issues or need help, please check the FAQ, and reach out on our Discord if you need help.");
+
+        public static string LinksLine2 => Loc.Localize("ChangelogWindowLinksLine2", "Enjoy your time with the game and Dalamud!");
+
+        public static string ActionOpenPluginInstaller => Loc.Localize("ChangelogWindowActionOpenPluginInstaller", "Open Plugin Installer");
+
+        public static string ActionLinkFaq => Loc.Localize("ChangelogWindowActionLinkFaq", "See the FAQ");
+
+        public static string ActionLinkDiscord => Loc.Localize("ChangelogWindowActionLinkDiscord", "Join our Discord server");
+
+        public static string ActionLinkSupport => Loc.Localize("ChangelogWindowActionLinkSupport", "Support what we care about");
+
+        public static string ActionClose => Loc.Localize("ChangelogWindowActionClose", "Close");
+
+        public static string ActionCloseHint => Loc.Localize("ChangelogWindowActionCloseHint", "I don't care about this");
     }
 }

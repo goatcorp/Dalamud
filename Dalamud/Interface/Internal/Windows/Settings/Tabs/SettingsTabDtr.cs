@@ -27,11 +27,13 @@ internal sealed class SettingsTabDtr : SettingsTab
 
     public override SettingsOpenKind Kind => SettingsOpenKind.ServerInfoBar;
 
+    public override FontAwesomeIcon Icon => FontAwesomeIcon.Wifi;
+
     public override SettingsEntry[] Entries { get; } = [];
 
     public override void Draw()
     {
-        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, Loc.Localize("DalamudSettingServerInfoBarHint", "Plugins can put additional information into your server information bar(where world & time can be seen).\nYou can reorder and disable these here."));
+        ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, Loc.Localize("DalamudSettingServerInfoBarHint", "Plugins can put additional information into your server information bar (where world & time can be seen).\nYou can reorder and disable these here."));
 
         ImGuiHelpers.ScaledDummy(10);
 
@@ -143,11 +145,11 @@ internal sealed class SettingsTabDtr : SettingsTab
 
         ImGui.Text(Loc.Localize("DalamudSettingServerInfoBarSpacing", "Server Info Bar spacing"));
         ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, Loc.Localize("DalamudSettingServerInfoBarSpacingHint", "Configure the amount of space between entries in the server info bar here."));
-        ImGui.SliderInt("Spacing"u8, ref this.dtrSpacing, 0, 40);
+        ImGui.SliderInt("##Spacing"u8, ref this.dtrSpacing, 0, 40);
 
         ImGui.Text(Loc.Localize("DalamudSettingServerInfoBarDirection", "Server Info Bar direction"));
         ImGui.TextColoredWrapped(ImGuiColors.DalamudGrey, Loc.Localize("DalamudSettingServerInfoBarDirectionHint", "If checked, the Server Info Bar elements will expand to the right instead of the left."));
-        ImGui.Checkbox("Swap Direction"u8, ref this.dtrSwapDirection);
+        ImGui.Checkbox(Loc.Localize("DalamudSettingServerInfoBarDirection", "Swap Direction"), ref this.dtrSwapDirection);
 
         base.Draw();
     }

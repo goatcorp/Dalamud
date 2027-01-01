@@ -9,6 +9,7 @@ using Dalamud.Game.ClientState.GamePad;
 using Dalamud.Interface.Colors;
 using Dalamud.Interface.Internal.DesignSystem;
 using Dalamud.Interface.Internal.Windows.Settings.Tabs;
+using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.ManagedFontAtlas.Internals;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -20,13 +21,17 @@ namespace Dalamud.Interface.Internal.Windows.Settings;
 /// <summary>
 /// The window that allows for general configuration of Dalamud itself.
 /// </summary>
-internal sealed class SettingsWindow : Window
+internal sealed class SettingsWindow : Window, IDisposable
 {
+    private const float TabRowHeight = 28;
+
     private readonly SettingsTab[] tabs;
+    private readonly IFontAtlas privateAtlas;
+    private readonly Lazy<IFontHandle> headerFont;
     private string searchInput = string.Empty;
     private bool isSearchInputPrefilled = false;
 
-    private SettingsTab? setActiveTab;
+    private SettingsTab activeTab;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="SettingsWindow"/> class.
@@ -34,10 +39,10 @@ internal sealed class SettingsWindow : Window
     public SettingsWindow()
         : base(Title, ImGuiWindowFlags.NoCollapse | ImGuiWindowFlags.NoScrollbar)
     {
-        this.Size = new Vector2(740, 550);
+        this.Size = new Vector2(940, 610);
         this.SizeConstraints = new WindowSizeConstraints()
         {
-            MinimumSize = new Vector2(752, 610),
+            MinimumSize = new Vector2(940, 610),
             MaximumSize = new Vector2(1780, 940),
         };
 
@@ -48,14 +53,27 @@ internal sealed class SettingsWindow : Window
             new SettingsTabGeneral(),
             new SettingsTabLook(),
             new SettingsTabAutoUpdates(),
+            new SettingsTabAudio(),
             new SettingsTabDtr(),
+            new SettingsTabTooltips(),
             new SettingsTabBadge(),
             new SettingsTabExperimental(),
-            new SettingsTabAbout()
+            new SettingsTabAbout(),
         ];
+
+        this.activeTab = this.tabs[0];
+
+        this.privateAtlas = Service<FontAtlasFactory>
+                            .Get()
+                            .CreateFontAtlas(nameof(SettingsWindow), FontAtlasAutoRebuildMode.Async);
+        this.headerFont = new(
+            () => this.privateAtlas.NewDelegateFontHandle(
+                e => e.OnPreBuild(tk => tk.AddDalamudDefaultFont(-1.5f))));
     }
 
     private static string Title => Loc.Localize("DalamudSettingsHeader", "Dalamud Settings") + "###XlSettings2";
+
+    private bool IsSearching => !string.IsNullOrEmpty(this.searchInput);
 
     private SettingsTab? CurrentlyOpenTab => this.tabs.FirstOrDefault(tab => tab.IsOpen);
 
@@ -66,7 +84,7 @@ internal sealed class SettingsWindow : Window
     public void OpenTo(SettingsOpenKind kind)
     {
         this.IsOpen = true;
-        this.setActiveTab = this.tabs.Single(tab => tab.Kind == kind);
+        this.SelectTab(this.tabs.Single(tab => tab.Kind == kind));
     }
 
     /// <summary>
@@ -133,15 +151,7 @@ internal sealed class SettingsWindow : Window
             interfaceManager.InvokeFontChanged();
         }
 
-        foreach (var settingsTab in this.tabs)
-        {
-            if (settingsTab.IsOpen)
-            {
-                settingsTab.OnClose();
-            }
-
-            settingsTab.IsOpen = false;
-        }
+        this.CloseOpenTab();
 
         if (this.isSearchInputPrefilled)
         {
@@ -155,20 +165,20 @@ internal sealed class SettingsWindow : Window
     /// <inheritdoc/>
     public override void Draw()
     {
-        ImGui.SetNextItemWidth(-1);
-        using (ImRaii.Disabled(this.CurrentlyOpenTab is SettingsTabAbout))
-            ImGui.InputTextWithHint("###searchInput"u8, Loc.Localize("DalamudSettingsSearchPlaceholder", "Search for settings..."), ref this.searchInput, 100, ImGuiInputTextFlags.AutoSelectAll);
-        ImGui.Spacing();
+        var sidebarWidth = this.GetSidebarWidth();
 
-        using (var tabBar = ImRaii.TabBar("###settingsTabs"u8))
+        using (ImRaii.Group())
         {
-            if (tabBar)
-            {
-                if (string.IsNullOrEmpty(this.searchInput))
-                    this.DrawTabs();
-                else
-                    this.DrawSearchResults();
-            }
+            this.DrawSearchBox(sidebarWidth);
+            this.DrawSidebar(sidebarWidth);
+        }
+
+        ImGui.SameLine();
+
+        using (ImRaii.Group())
+        {
+            this.DrawHeader();
+            this.DrawContent();
         }
 
         var hasInvalidEntries = this.tabs.Any(x => x.Entries.Any(y => !y.IsValid));
@@ -190,59 +200,170 @@ internal sealed class SettingsWindow : Window
         }
     }
 
-    private void DrawTabs()
+    /// <inheritdoc/>
+    public void Dispose() => this.privateAtlas.Dispose();
+
+    private float GetSidebarWidth()
     {
-        foreach (var settingsTab in this.tabs)
+        var style = ImGui.GetStyle();
+        var titleWidth = this.tabs.Max(tab => ImGui.CalcTextSize(tab.Title).X);
+        var iconWidth = TabRowHeight * ImGuiHelpers.GlobalScale;
+        var contentWidth = (style.WindowPadding.X * 2) + iconWidth + titleWidth + style.ItemSpacing.X;
+
+        return Math.Max(180 * ImGuiHelpers.GlobalScale, contentWidth);
+    }
+
+    private void DrawSearchBox(float width)
+    {
+        var showClear = this.IsSearching;
+        var height = ImGui.GetFrameHeight();
+        var position = ImGui.GetCursorScreenPos();
+
+        ImGuiP.RenderFrame(
+            position,
+            position + new Vector2(width, height),
+            ImGui.GetColorU32(ImGuiCol.FrameBg),
+            true,
+            ImGui.GetStyle().FrameRounding);
+
+        using var borderSize = ImRaii.PushStyle(ImGuiStyleVar.FrameBorderSize, 0f);
+
+        using (ImRaii.PushColor(ImGuiCol.FrameBg, Vector4.Zero))
         {
-            var flags = ImGuiTabItemFlags.NoCloseWithMiddleMouseButton;
+            ImGui.SetNextItemWidth(showClear ? width - height : width);
+            ImGui.InputTextWithHint("###searchInput"u8, Loc.Localize("DalamudSettingsSearchPlaceholder", "Search for settings..."), ref this.searchInput, 100, ImGuiInputTextFlags.AutoSelectAll);
+        }
 
-            if (this.setActiveTab == settingsTab)
+        if (!showClear)
+            return;
+
+        ImGui.SameLine(0, 0);
+
+        using var buttonColor = ImRaii.PushColor(ImGuiCol.Button, Vector4.Zero);
+        using var iconFont = ImRaii.PushFont(UiBuilder.IconFont);
+
+        if (ImGui.Button($"{FontAwesomeIcon.Times.ToIconString()}###clearSearch", new Vector2(height)))
+            this.SetSearchText(string.Empty);
+    }
+
+    private void DrawSidebar(float width)
+    {
+        using var rounding = ImRaii.PushStyle(ImGuiStyleVar.ChildRounding, ImGui.GetStyle().FrameRounding);
+        using var sidebar = ImRaii.Child("###settingsSidebar"u8, new Vector2(width, -1), true);
+        if (!sidebar)
+            return;
+
+        foreach (var settingsTab in this.tabs)
+            this.DrawSidebarItem(settingsTab);
+    }
+
+    private void DrawSidebarItem(SettingsTab settingsTab)
+    {
+        var isSelected = !this.IsSearching && this.activeTab == settingsTab;
+        var position = ImGui.GetCursorScreenPos();
+        var height = TabRowHeight * ImGuiHelpers.GlobalScale;
+
+        if (ImGui.Selectable($"###settingsTab{settingsTab.Kind}", isSelected, ImGuiSelectableFlags.None, new Vector2(0, height)))
+            this.SelectTab(settingsTab);
+
+        var drawList = ImGui.GetWindowDrawList();
+        var textColor = ImGui.GetColorU32(ImGuiCol.Text);
+        var iconWidth = TabRowHeight * ImGuiHelpers.GlobalScale;
+
+        using (ImRaii.PushFont(UiBuilder.IconFont))
+        {
+            var icon = settingsTab.Icon.ToIconString();
+            var iconOffset = (new Vector2(iconWidth, height) - ImGui.CalcTextSize(icon)) / 2;
+            drawList.AddText(position + iconOffset, textColor, icon);
+        }
+
+        var titleOffset = new Vector2(iconWidth, (height - ImGui.GetTextLineHeight()) / 2);
+        drawList.AddText(position + titleOffset, textColor, settingsTab.Title);
+    }
+
+    private void DrawHeader()
+    {
+        var title = this.IsSearching
+                        ? Loc.Localize("DalamudSettingsSearchResults", "Search Results")
+                        : this.activeTab.Title;
+        var height = ImGui.GetFrameHeight();
+        var position = ImGui.GetCursorScreenPos();
+
+        using (this.headerFont.Value.Push())
+        {
+            var offset = new Vector2(0, (height - ImGui.GetTextLineHeight()) / 2);
+            ImGui.GetWindowDrawList().AddText(position + offset, ImGui.GetColorU32(ImGuiCol.Text), title);
+        }
+
+        ImGui.Dummy(new Vector2(0, height));
+        ImGui.Separator();
+        ImGui.Spacing();
+    }
+
+    private void DrawContent()
+    {
+        var isSearching = this.IsSearching;
+
+        if (!isSearching)
+            this.OpenActiveTab();
+        else if (this.CurrentlyOpenTab is SettingsTabAbout)
+            this.CloseOpenTab();
+
+        var contentId = isSearching ? "search" : this.activeTab.Kind.ToString();
+
+        // Don't add padding for the About tab (credits)
+        {
+            using var padding = ImRaii.PushStyle(
+                ImGuiStyleVar.WindowPadding,
+                new Vector2(2, 2),
+                isSearching || this.activeTab is not SettingsTabAbout);
+            using var borderColor = ImRaii.PushColor(
+                ImGuiCol.Border,
+                ImGui.GetColorU32(ImGuiCol.ChildBg));
+            using var contentChild = ImRaii.Child(
+                $"###settings_scrolling_{contentId}",
+                new Vector2(-1, -1),
+                true);
+            if (contentChild)
             {
-                flags |= ImGuiTabItemFlags.SetSelected;
-                this.setActiveTab = null;
-            }
-
-            using var tab = ImRaii.TabItem(settingsTab.Title, flags);
-            if (tab)
-            {
-                if (!settingsTab.IsOpen)
-                {
-                    settingsTab.IsOpen = true;
-                    settingsTab.OnOpen();
-                }
-
-                // Don't add padding for the About tab (credits)
-                {
-                    using var padding = ImRaii.PushStyle(
-                        ImGuiStyleVar.WindowPadding,
-                        new Vector2(2, 2),
-                        settingsTab is not SettingsTabAbout);
-                    using var borderColor = ImRaii.PushColor(
-                        ImGuiCol.Border,
-                        ImGui.GetColorU32(ImGuiCol.ChildBg));
-                    using var tabChild = ImRaii.Child(
-                        $"###settings_scrolling_{settingsTab.Title}",
-                        new Vector2(-1, -1),
-                        true);
-                    if (tabChild)
-                        settingsTab.Draw();
-                }
-
-                settingsTab.PostDraw();
-            }
-            else if (settingsTab.IsOpen)
-            {
-                settingsTab.IsOpen = false;
-                settingsTab.OnClose();
+                if (isSearching)
+                    this.DrawSearchResults();
+                else
+                    this.activeTab.Draw();
             }
         }
+
+        if (!isSearching)
+            this.activeTab.PostDraw();
+    }
+
+    private void SelectTab(SettingsTab settingsTab)
+    {
+        this.activeTab = settingsTab;
+        this.SetSearchText(string.Empty);
+    }
+
+    private void OpenActiveTab()
+    {
+        if (this.activeTab.IsOpen)
+            return;
+
+        this.CloseOpenTab();
+        this.activeTab.IsOpen = true;
+        this.activeTab.OnOpen();
+    }
+
+    private void CloseOpenTab()
+    {
+        if (this.CurrentlyOpenTab is not { } openTab)
+            return;
+
+        openTab.IsOpen = false;
+        openTab.OnClose();
     }
 
     private void DrawSearchResults()
     {
-        using var tab = ImRaii.TabItem(Loc.Localize("DalamudSettingsSearchResults", "Search Results"));
-        if (!tab) return;
-
         var any = false;
 
         foreach (var settingsTab in this.tabs)
@@ -313,6 +434,5 @@ internal sealed class SettingsWindow : Window
     private void OnLocalizationChanged(string langCode)
     {
         this.WindowName = Title;
-        this.setActiveTab = this.CurrentlyOpenTab;
     }
 }
