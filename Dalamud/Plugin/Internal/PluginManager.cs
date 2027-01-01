@@ -912,7 +912,7 @@ internal class PluginManager : IInternalDisposableService
     }
 
     /// <summary>
-    /// Cleanup disabled and broken plugins. Does not target devPlugins.
+    /// Cleanup uninstalled plugins, failed installs and old versions. Does not target devPlugins.
     /// </summary>
     public void CleanupPlugins()
     {
@@ -920,11 +920,11 @@ internal class PluginManager : IInternalDisposableService
         {
             try
             {
-                if (File.Exists(Path.Combine(pluginDir.FullName, BrokenMarkerFileName)))
+                var legacyMarker = Path.Combine(pluginDir.FullName, BrokenMarkerFileName);
+                if (File.Exists(legacyMarker))
                 {
-                    Log.Warning("Cleaning up broken plugin {Name}", pluginDir.Name);
-                    pluginDir.Delete(true);
-                    continue;
+                    Log.Warning("Removing legacy broken marker of {Name}", pluginDir.Name);
+                    File.Delete(legacyMarker);
                 }
 
                 var versionDirs = pluginDir.GetDirectories();
@@ -951,53 +951,7 @@ internal class PluginManager : IInternalDisposableService
                 }
                 else
                 {
-                    for (var i = 0; i < versionDirs.Length; i++)
-                    {
-                        var versionDir = versionDirs[i];
-                        try
-                        {
-                            if (i != 0)
-                            {
-                                Log.Information($"Old version: cleaning up {versionDir.FullName}");
-                                versionDir.Delete(true);
-                                continue;
-                            }
-
-                            var dllFile = new FileInfo(Path.Combine(versionDir.FullName, $"{pluginDir.Name}.dll"));
-                            if (!dllFile.Exists)
-                            {
-                                Log.Information($"Missing dll: cleaning up {versionDir.FullName}");
-                                versionDir.Delete(true);
-                                continue;
-                            }
-
-                            var manifestFile = LocalPluginManifest.GetManifestFile(dllFile);
-                            if (!manifestFile.Exists)
-                            {
-                                Log.Information($"Missing manifest: cleaning up {versionDir.FullName}");
-                                versionDir.Delete(true);
-                                continue;
-                            }
-
-                            if (manifestFile.Length == 0)
-                            {
-                                Log.Information($"Manifest empty: cleaning up {versionDir.FullName}");
-                                versionDir.Delete(true);
-                                continue;
-                            }
-
-                            var manifest = LocalPluginManifest.Load(manifestFile);
-                            if (manifest.ScheduledForDeletion)
-                            {
-                                Log.Information($"Scheduled deletion: cleaning up {versionDir.FullName}");
-                                versionDir.Delete(true);
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            Log.Error(ex, $"Could not clean up {versionDir.FullName}");
-                        }
-                    }
+                    CleanupVersions(pluginDir.Name, versionDirs);
                 }
             }
             catch (Exception ex)
@@ -1318,6 +1272,79 @@ internal class PluginManager : IInternalDisposableService
     }
 
     /// <summary>
+    /// Delete uninstalled versions of a plugin, versions that failed to install, and versions older than the newest one that is valid.
+    /// If a plugin has a broken version but no applicable working version, we keep that one to show a warning or an entry in the installer (TODO).
+    /// </summary>
+    /// <param name="pluginName">The name of the plugin's directory.</param>
+    /// <param name="versionDirs">The version directories of the plugin.</param>
+    private static void CleanupVersions(string pluginName, DirectoryInfo[] versionDirs)
+    {
+        var versions = versionDirs
+                       .Where(dir => Directory.Exists(dir.FullName))
+                       .Select(dir =>
+                       {
+                           var dllFile = new FileInfo(Path.Combine(dir.FullName, $"{pluginName}.dll"));
+                           var manifestFile = LocalPluginManifest.GetManifestFile(dllFile);
+                           var isFailedInstall = File.Exists(Path.Combine(dir.FullName, BrokenMarkerFileName));
+                           return (Directory: dir, DllFile: dllFile, ManifestFile: manifestFile, Manifest: TryLoadManifest(manifestFile), IsFailedInstall: isFailedInstall);
+                       })
+                       .ToList();
+
+        var newestUsable = versions.FindIndex(x => !x.IsFailedInstall && x.DllFile.Exists && x.Manifest is { ScheduledForDeletion: false });
+        var hasUsable = newestUsable != -1;
+        var isUninstalled = !hasUsable && versions.Any(x => x.Manifest is { ScheduledForDeletion: true });
+
+        for (var i = 0; i < versions.Count; i++)
+        {
+            var version = versions[i];
+            var isOld = hasUsable && i > newestUsable;
+            var isScheduled = version.Manifest is { ScheduledForDeletion: true };
+
+            if (!isOld && !isScheduled && !isUninstalled && !version.IsFailedInstall)
+                continue;
+
+            try
+            {
+                Log.Information("Cleaning up {Path} (old: {IsOld}, scheduled: {IsScheduled}, failed install: {IsFailedInstall})", version.Directory.FullName, isOld, isScheduled, version.IsFailedInstall);
+                DeleteVersion(version.Directory, version.ManifestFile);
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Could not clean up {Path}", version.Directory.FullName);
+            }
+        }
+    }
+
+    private static LocalPluginManifest? TryLoadManifest(FileInfo manifestFile)
+    {
+        try
+        {
+            return LocalPluginManifest.Load(manifestFile);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Could not read manifest at {Path}", manifestFile.FullName);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Delete a version of a plugin.
+    /// </summary>
+    /// <param name="versionDir">The directory to delete.</param>
+    /// <param name="manifestFile">The manifest in that directory.</param>
+    private static void DeleteVersion(DirectoryInfo versionDir, FileInfo manifestFile)
+    {
+        foreach (var subDir in versionDir.GetDirectories())
+            subDir.Delete(true);
+
+        foreach (var file in versionDir.GetFiles().Where(x => x.Name != manifestFile.Name && x.Name != BrokenMarkerFileName))
+            file.Delete();
+
+        versionDir.Delete(true);
+    }
+
+    /// <summary>
     /// Resolves the services that a plugin may have a dependency on.<br />
     /// This is required, as the lifetime of a plugin cannot be longer than PluginManager,
     /// and we want to ensure that dependency services to be kept alive at least until all the plugins, and thus
@@ -1598,7 +1625,7 @@ internal class PluginManager : IInternalDisposableService
             catch
             {
                 // Write marker file if we can't, we'll try to do it at the next start
-                File.WriteAllText(Path.Combine(pluginVersionsDir.FullName, BrokenMarkerFileName), string.Empty);
+                File.WriteAllText(Path.Combine(outputDir.FullName, BrokenMarkerFileName), string.Empty);
             }
 
             throw;
