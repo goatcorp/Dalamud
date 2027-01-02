@@ -52,6 +52,11 @@ internal class PluginManager : IInternalDisposableService
 
     private const string BrokenMarkerFileName = ".broken";
 
+    /// <summary>
+    /// Name of the file marking a plugin version left behind by switching to a track with a lower version, which must not be loaded anymore.
+    /// </summary>
+    private const string TrackSwitchedMarkerFileName = ".track-switched";
+
     private static readonly ModuleLog Log = ModuleLog.Create<PluginManager>();
 
     private readonly Lock pluginListLock = new();
@@ -351,7 +356,7 @@ internal class PluginManager : IInternalDisposableService
         if (!this.configuration.DoPluginTest)
             return false;
 
-        if (!manifest.TestingDalamudApiLevel.HasValue)
+        if (!manifest.TestingDalamudApiLevel.HasValue && !manifest.IsAvailableForTesting)
             return false;
 
         return manifest.IsTestingExclusive || manifest.IsAvailableForTesting;
@@ -365,7 +370,63 @@ internal class PluginManager : IInternalDisposableService
     /// <returns>A value indicating whether testing should be used.</returns>
     public bool UseTesting(RemotePluginManifest manifest)
     {
-        return this.CanUseTesting(manifest) && this.HasTestingOptIn(manifest);
+        return this.CanUseTesting(manifest) && this.HasTestingOptIn(manifest) &&
+               (manifest.IsTestingExclusive || manifest.IsAppliedTrackAvailable);
+    }
+
+    /// <summary>
+    /// Set the testing branch the user is opted into for a plugin.
+    /// </summary>
+    /// <param name="manifest">Manifest of the plugin.</param>
+    /// <param name="branch">The branch to use, or null to opt out of testing.</param>
+    public void SetTestingBranch(IPluginManifest manifest, string? branch)
+    {
+        // Plugins are updated in parallel, and the list is read while drawing, so it is replaced instead of modified
+        lock (this.configuration)
+        {
+            var optIns = this.configuration.PluginTestingOptIns!.Where(x => x.InternalName != manifest.InternalName);
+            this.configuration.PluginTestingOptIns = (branch == null ? optIns : optIns.Append(new PluginTestingOptIn(manifest.InternalName, branch))).ToList();
+        }
+
+        this.configuration.QueueSave();
+    }
+
+    /// <summary>
+    /// For a given manifest, get the testing track the user picked.
+    /// Falls back to the first track if the picked one is not offered.
+    /// </summary>
+    /// <param name="manifest">Manifest to check.</param>
+    /// <returns>The testing track, or null if the user picked the normal version or there are no tracks.</returns>
+    public PluginTestingTrack? GetTestingTrack(RemotePluginManifest manifest)
+    {
+        var branch = this.configuration.PluginTestingOptIns!.FirstOrDefault(x => x.InternalName == manifest.InternalName)?.Branch;
+        if (branch == PluginTestingOptIn.StableBranch && !manifest.IsTestingExclusive)
+            return null;
+
+        return manifest.EffectiveTestingTracks.FirstOrDefault(x => x.Name == branch) ?? manifest.EffectiveTestingTracks.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Get a manifest whose testing link, version and API level are those of the testing track the user picked.
+    /// </summary>
+    /// <param name="manifest">Manifest to apply the track to.</param>
+    /// <returns>The manifest with the track applied.</returns>
+    public RemotePluginManifest ApplyTestingTrack(RemotePluginManifest manifest)
+    {
+        var track = this.GetTestingTrack(manifest);
+        if (track == null)
+            return manifest.TestingAssemblyVersion == null ? manifest : manifest with { TestingAssemblyVersion = null };
+
+        // Avoid copies for the default track, as this is called while drawing
+        if (track.Link == manifest.DownloadLinkTesting)
+            return manifest;
+
+        return manifest with
+        {
+            DownloadLinkTesting = track.Link,
+            TestingAssemblyVersion = track.AssemblyVersion,
+            TestingDalamudApiLevel = track.DalamudApiLevel,
+        };
     }
 
     /// <summary>
@@ -485,7 +546,7 @@ internal class PluginManager : IInternalDisposableService
         foreach (var pluginDir in this.pluginDirectory.GetDirectories())
         {
             var versionsDefs = new List<PluginDef>();
-            foreach (var versionDir in pluginDir.GetDirectories())
+            foreach (var versionDir in pluginDir.GetDirectories().Where(x => !IsVersionFromPreviousTrack(x)))
             {
                 try
                 {
@@ -867,6 +928,12 @@ internal class PluginManager : IInternalDisposableService
                     continue;
                 }
 
+                foreach (var previousTrackDir in pluginDir.GetDirectories().Where(IsVersionFromPreviousTrack))
+                {
+                    Log.Information($"Previous track: cleaning up {previousTrackDir.FullName}");
+                    previousTrackDir.Delete(true);
+                }
+
                 var versionDirs = pluginDir.GetDirectories();
 
                 versionDirs = versionDirs
@@ -1035,7 +1102,7 @@ internal class PluginManager : IInternalDisposableService
         lock (this.installedPluginsList)
         {
             var matchedPlugin = this.installedPluginsList.FirstOrDefault(x => x.EffectiveWorkingPluginId == workingPluginId);
-            if (matchedPlugin?.EffectiveVersion == metadata.EffectiveVersion)
+            if (!metadata.IsTrackSwitch && matchedPlugin?.EffectiveVersion == metadata.EffectiveVersion)
             {
                 Log.Information("Plugin {Name} is already up to date", plugin.Manifest.Name);
                 updateStatus.Status = PluginUpdateStatus.StatusKind.AlreadyUpToDate;
@@ -1088,6 +1155,9 @@ internal class PluginManager : IInternalDisposableService
                 updateStatus.Status = PluginUpdateStatus.StatusKind.FailedLoad;
                 return updateStatus;
             }
+
+            if (plugin.IsTesting && !metadata.UseTesting && this.HasTestingOptIn(metadata.UpdateManifest))
+                this.SetTestingBranch(metadata.UpdateManifest, PluginTestingOptIn.StableBranch);
         }
 
         if (notify && updateStatus.Status == PluginUpdateStatus.StatusKind.Success)
@@ -1139,6 +1209,8 @@ internal class PluginManager : IInternalDisposableService
     /// <returns>If the manifest is eligible.</returns>
     public bool IsManifestEligible(RemotePluginManifest manifest)
     {
+        manifest = this.ApplyTestingTrack(manifest);
+
         // Testing exclusive
         if (manifest.IsTestingExclusive && !this.configuration.DoPluginTest)
             return false;
@@ -1156,7 +1228,7 @@ internal class PluginManager : IInternalDisposableService
                     ? manifest.TestingDalamudApiLevel.Value
                     : manifest.DalamudApiLevel;
 
-            if (effectiveDalamudApiLevel < DalamudApiLevel - 1)
+            if (effectiveDalamudApiLevel < DalamudApiLevel - 1 && !(this.CanUseTesting(manifest) && manifest.IsAvailableForTesting))
                 return false;
         }
 
@@ -1303,6 +1375,23 @@ internal class PluginManager : IInternalDisposableService
         }
     }
 
+    private static bool IsVersionFromPreviousTrack(DirectoryInfo versionDir)
+        => File.Exists(Path.Combine(versionDir.FullName, TrackSwitchedMarkerFileName));
+
+    /// <summary>
+    /// Mark all versions above the installed one, as the highest version on disk would be loaded on the next start otherwise.
+    /// </summary>
+    /// <param name="pluginVersionsDir">The directory containing all versions of the plugin.</param>
+    /// <param name="installedVersion">The version that was just installed.</param>
+    private static void MarkHigherVersionsAsPreviousTrack(DirectoryInfo pluginVersionsDir, Version installedVersion)
+    {
+        foreach (var versionDir in pluginVersionsDir.GetDirectories())
+        {
+            if (Version.TryParse(versionDir.Name, out var version) && version > installedVersion)
+                File.WriteAllText(Path.Combine(versionDir.FullName, TrackSwitchedMarkerFileName), string.Empty);
+        }
+    }
+
     /// <summary>
     /// Check if there are any inconsistencies with our plugins, their IDs, and our profiles.
     /// </summary>
@@ -1329,6 +1418,9 @@ internal class PluginManager : IInternalDisposableService
 
     private async Task<Stream> DownloadPluginAsync(RemotePluginManifest repoManifest, bool useTesting)
     {
+        if (repoManifest.GetApiLevel(useTesting) != DalamudApiLevel)
+            throw new InvalidPluginOperationException($"Unable to install {repoManifest.Name}, it is for API level {repoManifest.GetApiLevel(useTesting)} instead of {DalamudApiLevel}");
+
         var downloadUrl = useTesting ? repoManifest.DownloadLinkTesting : repoManifest.DownloadLinkInstall;
         var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl)
         {
@@ -1412,8 +1504,9 @@ internal class PluginManager : IInternalDisposableService
         var tempOutputDir = new DirectoryInfo(FilesystemUtil.GetTempFileName());
         var outputDir = new DirectoryInfo(Path.Combine(pluginVersionsDir.FullName, version?.ToString() ?? string.Empty));
 
+        var hasTouchedOutputDir = false;
+
         FilesystemUtil.DeleteAndRecreateDirectory(tempOutputDir);
-        FilesystemUtil.DeleteAndRecreateDirectory(outputDir);
 
         Log.Debug("Extracting plugin to {TempOutputDir}", tempOutputDir);
 
@@ -1503,6 +1596,8 @@ internal class PluginManager : IInternalDisposableService
 
             // Copy the directory to the final location
             Log.Debug("Copying plugin from {TempOutputDir} to {OutputDir}", tempOutputDir, outputDir);
+            hasTouchedOutputDir = true;
+            FilesystemUtil.DeleteAndRecreateDirectory(outputDir);
             FilesystemUtil.CopyFilesRecursively(tempOutputDir, outputDir);
 
             var finalDllFile = LocalPluginManifest.GetPluginFile(outputDir, repoManifest);
@@ -1512,11 +1607,12 @@ internal class PluginManager : IInternalDisposableService
 
             Log.Information("Staged plugin {InternalName} (testing={UseTesting})", tempManifest.Name, useTesting);
             var plugin = await this.LoadPluginAsync(finalDllFile, finalManifest, reason, pluginToReplace: pluginToReplace);
+            MarkHigherVersionsAsPreviousTrack(pluginVersionsDir, plugin.EffectiveVersion);
             this.StoreChangelog(plugin, useTesting ? repoManifest.TestingChangelog : repoManifest.Changelog);
 
             return plugin;
         }
-        catch
+        catch when (hasTouchedOutputDir)
         {
             // Attempt to clean up if we can
             try
@@ -1599,7 +1695,7 @@ internal class PluginManager : IInternalDisposableService
         using (this.pluginListLock.EnterScope())
         {
             // Check if this plugin is already loaded
-            if (this.installedPluginsList.Any(lp => lp.DllFile.FullName == dllFile.FullName))
+            if (this.installedPluginsList.Any(lp => lp != pluginToReplace && lp.DllFile.FullName == dllFile.FullName))
                 throw new InvalidOperationException("Plugin at the provided path is already loaded");
 
             if (devPluginLocation != null)
@@ -1782,6 +1878,18 @@ internal class PluginManager : IInternalDisposableService
         return plugin;
     }
 
+    /// <summary>
+    /// Testing builds stay on their track until a compatible normal version is higher, and normal builds never update to a testing track.
+    /// </summary>
+    private bool ShouldUpdateToTesting(LocalPlugin plugin, RemotePluginManifest manifest)
+        => this.configuration.DoPluginTest &&
+           this.HasTestingOptIn(manifest) &&
+           (plugin.IsTesting || manifest.IsTestingExclusive) &&
+           manifest.TestingAssemblyVersion != null &&
+           (manifest.IsTestingExclusive ||
+            manifest.DalamudApiLevel != DalamudApiLevel ||
+            manifest.TestingAssemblyVersion >= manifest.AssemblyVersion);
+
     private void DetectAvailablePluginUpdates()
     {
         Log.Debug("Starting plugin update check...");
@@ -1796,12 +1904,13 @@ internal class PluginManager : IInternalDisposableService
 
             var updates = this.AvailablePlugins
                               .Where(remoteManifest => plugin.Manifest.InternalName == remoteManifest.InternalName)
+                              .Select(this.ApplyTestingTrack)
                               .Where(remoteManifest => plugin.Manifest.InstalledFromUrl == remoteManifest.SourceRepo.PluginMasterUrl || !remoteManifest.SourceRepo.IsThirdParty)
                               .Where(remoteManifest => remoteManifest.MinimumDalamudVersion == null || Versioning.GetAssemblyVersionParsed() >= remoteManifest.MinimumDalamudVersion)
                               .Where(remoteManifest => !remoteManifest.IsTestingExclusive || this.UseTesting(remoteManifest))
                               .Where(remoteManifest =>
                               {
-                                  var useTesting = this.UseTesting(remoteManifest);
+                                  var useTesting = this.ShouldUpdateToTesting(plugin, remoteManifest);
                                   var candidateApiLevel = useTesting && remoteManifest.TestingDalamudApiLevel != null
                                                               ? remoteManifest.TestingDalamudApiLevel.Value
                                                               : remoteManifest.DalamudApiLevel;
@@ -1810,7 +1919,7 @@ internal class PluginManager : IInternalDisposableService
                               })
                               .Select(remoteManifest =>
                               {
-                                  var useTesting = this.UseTesting(remoteManifest);
+                                  var useTesting = this.ShouldUpdateToTesting(plugin, remoteManifest);
                                   var candidateVersion = useTesting
                                                               ? remoteManifest.TestingAssemblyVersion
                                                               : remoteManifest.AssemblyVersion;

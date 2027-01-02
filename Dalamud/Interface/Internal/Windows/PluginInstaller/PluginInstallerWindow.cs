@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
@@ -58,6 +59,8 @@ internal class PluginInstallerWindow : Window, IDisposable
     private readonly Lock listLock = new();
 
     private readonly ProfileManagerWidget profileManagerWidget;
+
+    private readonly ConcurrentDictionary<Guid, string> pickedBranchesByWorkingPluginId = new();
 
     private readonly Stopwatch tooltipFadeInStopwatch = new();
     private readonly InOutCubic tooltipFadeEasing = new(TimeSpan.FromSeconds(0.2f))
@@ -2640,12 +2643,14 @@ internal class PluginInstallerWindow : Window, IDisposable
         var configuration = Service<DalamudConfiguration>.Get();
         var pluginManager = Service<PluginManager>.Get();
 
+        manifest = pluginManager.ApplyTestingTrack(manifest);
         var canUseTesting = pluginManager.CanUseTesting(manifest);
         var useTesting = pluginManager.UseTesting(manifest);
         var wasSeen = this.WasPluginSeen(manifest.InternalName);
 
         var isOutdated = this.IsAvailableManifestOutdated(manifest, useTesting);
-        var isIncompatible = this.IsAvailableManifestIncompatible(manifest);
+        var isIncompatible = this.IsAvailableManifestIncompatible(manifest) ||
+                             manifest.GetApiLevel(useTesting) > PluginManager.DalamudApiLevel;
 
         var enableInstallButton = this.updateStatus != OperationStatus.InProgress &&
                                   this.installStatus != OperationStatus.InProgress &&
@@ -2754,6 +2759,15 @@ internal class PluginInstallerWindow : Window, IDisposable
                 }
             }
 
+            if (canUseTesting && pluginManager.HasTestingOptIn(manifest))
+            {
+                ImGui.SameLine();
+                this.DrawTestingTrackCombo(
+                    manifest,
+                    useTesting || manifest.IsTestingExclusive ? pluginManager.GetTestingTrack(manifest) : null,
+                    track => pluginManager.SetTestingBranch(manifest, track?.Name ?? PluginTestingOptIn.StableBranch));
+            }
+
             ImGui.SameLine();
             ImGuiHelpers.ScaledDummy(10);
             ImGui.SameLine();
@@ -2781,12 +2795,111 @@ internal class PluginInstallerWindow : Window, IDisposable
         ImGui.PopID();
     }
 
+    private void DrawTestingTrackCombo(RemotePluginManifest manifest, PluginTestingTrack? selectedTrack, Action<PluginTestingTrack?> onTrackPicked)
+    {
+        using var disabled = ImRaii.Disabled(this.updateStatus == OperationStatus.InProgress ||
+                                             this.installStatus == OperationStatus.InProgress);
+
+        ImGui.SetNextItemWidth(150 * ImGuiHelpers.GlobalScale);
+        using var combo = ImRaii.Combo("##testingTrack", selectedTrack?.Name ?? Locs.TestingTrack_Stable);
+        if (!combo)
+            return;
+
+        if (!manifest.IsTestingExclusive)
+        {
+            using var incompatible = ImRaii.Disabled(manifest.DalamudApiLevel != PluginManager.DalamudApiLevel);
+            if (ImGui.Selectable($"{Locs.TestingTrack_Entry(Locs.TestingTrack_Stable, manifest.AssemblyVersion, manifest.DalamudApiLevel)}##stable", selectedTrack == null))
+                onTrackPicked(null);
+        }
+
+        foreach (var track in manifest.EffectiveTestingTracks)
+        {
+            if (track.AssemblyVersion == null || (!manifest.IsTestingExclusive && track.AssemblyVersion <= manifest.AssemblyVersion))
+                continue;
+
+            using var incompatible = ImRaii.Disabled(track.DalamudApiLevel != PluginManager.DalamudApiLevel);
+            if (ImGui.Selectable($"{Locs.TestingTrack_Entry(track.Name, track.AssemblyVersion, track.DalamudApiLevel)}##track{track.Name}", track.Name == selectedTrack?.Name))
+                onTrackPicked(track);
+        }
+    }
+
+    private void DrawInstalledTestingTrackCombo(LocalPlugin plugin)
+    {
+        var pluginManager = Service<PluginManager>.Get();
+
+        if (plugin.IsDev ||
+            !Service<DalamudConfiguration>.Get().DoPluginTest ||
+            !pluginManager.HasTestingOptIn(plugin.Manifest))
+            return;
+
+        var sourceRepo = plugin.GetSourceRepository();
+        var manifest = this.pluginListAvailable.FirstOrDefault(x => x.InternalName == plugin.InternalName && x.SourceRepo == sourceRepo);
+
+        if (manifest == null ||
+            (!pluginManager.CanUseTesting(manifest) && !plugin.IsTesting) ||
+            this.IsAvailableManifestIncompatible(manifest))
+            return;
+
+        var installedTrack = plugin.IsTesting ? pluginManager.GetTestingTrack(manifest) : null;
+        var installedBranch = installedTrack?.Name ?? PluginTestingOptIn.StableBranch;
+        var pickedBranch = this.pickedBranchesByWorkingPluginId.GetValueOrDefault(plugin.EffectiveWorkingPluginId, installedBranch);
+        var pickedTrack = manifest.EffectiveTestingTracks.FirstOrDefault(x => x.Name == pickedBranch);
+
+        // The picked track may have been removed from the repo in the meantime
+        if (pickedTrack == null && pickedBranch != PluginTestingOptIn.StableBranch)
+        {
+            pickedBranch = installedBranch;
+            pickedTrack = installedTrack;
+        }
+
+        using var disabled = ImRaii.Disabled(pluginManager.SafeMode ||
+                                             this.updateStatus == OperationStatus.InProgress ||
+                                             this.installStatus == OperationStatus.InProgress ||
+                                             this.enableDisableStatus == OperationStatus.InProgress ||
+                                             Service<ProfileManager>.Get().IsBusy ||
+                                             plugin.State is PluginState.Loading or PluginState.Unloading);
+
+        ImGui.SameLine();
+        ImGuiHelpers.ScaledDummy(5, 0);
+        ImGui.SameLine();
+        this.DrawTestingTrackCombo(
+            manifest,
+            pickedTrack,
+            track => this.pickedBranchesByWorkingPluginId[plugin.EffectiveWorkingPluginId] = track?.Name ?? PluginTestingOptIn.StableBranch);
+
+        if (pickedBranch == installedBranch)
+            return;
+
+        ImGui.SameLine();
+        ImGuiHelpers.ScaledDummy(5, 0);
+        ImGui.SameLine();
+        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.ExchangeAlt, Locs.PluginButton_SwitchTrack))
+            this.SwitchTestingTrack(plugin, manifest, pickedTrack);
+    }
+
+    private void SwitchTestingTrack(LocalPlugin plugin, RemotePluginManifest manifest, PluginTestingTrack? track)
+    {
+        var pluginManager = Service<PluginManager>.Get();
+        var previousBranch = Service<DalamudConfiguration>.Get().PluginTestingOptIns
+                                                          .FirstOrDefault(x => x.InternalName == manifest.InternalName)?.Branch;
+        pluginManager.SetTestingBranch(manifest, track?.Name ?? PluginTestingOptIn.StableBranch);
+        var manifestForTrack = pluginManager.ApplyTestingTrack(manifest);
+
+        Task.Run(async () =>
+        {
+            if (!await this.UpdateSinglePlugin(new AvailablePluginUpdate(plugin, manifestForTrack, track != null) { IsTrackSwitch = true }))
+                pluginManager.SetTestingBranch(manifest, previousBranch);
+
+            this.pickedBranchesByWorkingPluginId.TryRemove(plugin.EffectiveWorkingPluginId, out _);
+        });
+    }
+
     private void DrawAvailablePluginContextMenu(RemotePluginManifest manifest)
     {
         var configuration = Service<DalamudConfiguration>.Get();
         var pluginManager = Service<PluginManager>.Get();
 
-        var hasTestingVersionAvailable = configuration.DoPluginTest && manifest.IsAvailableForTesting;
+        var hasTestingVersionAvailable = configuration.DoPluginTest && manifest.IsAppliedTrackAvailable;
 
         if (ImGui.BeginPopupContextItem("ItemContextMenu"u8))
         {
@@ -2858,6 +2971,9 @@ internal class PluginInstallerWindow : Window, IDisposable
     {
         var configuration = Service<DalamudConfiguration>.Get();
         var commandManager = Service<CommandManager>.Get();
+
+        if (remoteManifest != null)
+            remoteManifest = Service<PluginManager>.Get().ApplyTestingTrack(remoteManifest);
 
         var testingOptIn =
             configuration.PluginTestingOptIns?.FirstOrDefault(x => x.InternalName == plugin.Manifest.InternalName);
@@ -3219,7 +3335,7 @@ internal class PluginInstallerWindow : Window, IDisposable
                         configuration.PluginTestingOptIns!.Remove(optIn);
 
                         // Warn about downgrade
-                        if (remoteManifest?.TestingAssemblyVersion > remoteManifest?.AssemblyVersion)
+                        if (plugin.IsTesting && remoteManifest?.TestingAssemblyVersion > remoteManifest?.AssemblyVersion)
                         {
                             this.testingWarningModalOnNextFrame = true;
                         }
@@ -3521,6 +3637,8 @@ internal class PluginInstallerWindow : Window, IDisposable
         }
 
         // StyleModelV1.DalamudStandard.Pop();
+
+        this.DrawInstalledTestingTrackCombo(plugin);
 
         ImGui.SameLine();
         ImGuiHelpers.ScaledDummy(15, 0);
@@ -4080,17 +4198,12 @@ internal class PluginInstallerWindow : Window, IDisposable
     private bool IsAvailableManifestUnsupported(RemotePluginManifest manifest)
     {
         var pluginManager = Service<PluginManager>.Get();
+        manifest = pluginManager.ApplyTestingTrack(manifest);
         return this.IsAvailableManifestOutdated(manifest, pluginManager.UseTesting(manifest)) || this.IsAvailableManifestIncompatible(manifest);
     }
 
     private bool IsAvailableManifestOutdated(RemotePluginManifest manifest, bool useTesting)
-    {
-        var effectiveApiLevel = useTesting && manifest.TestingDalamudApiLevel.HasValue
-                                    ? manifest.TestingDalamudApiLevel.Value
-                                    : manifest.DalamudApiLevel;
-
-        return effectiveApiLevel < PluginManager.DalamudApiLevel;
-    }
+        => manifest.GetApiLevel(useTesting) < PluginManager.DalamudApiLevel;
 
     private bool IsAvailableManifestIncompatible(RemotePluginManifest manifest)
         => manifest.MinimumDalamudVersion != null && manifest.MinimumDalamudVersion > Versioning.GetAssemblyVersionParsed();
@@ -4621,6 +4734,12 @@ internal class PluginInstallerWindow : Window, IDisposable
         #region Plugin buttons
 
         public static string PluginButton_InstallVersion(string version) => Loc.Localize("InstallerInstall", "Install v{0}").Format(version);
+
+        public static string TestingTrack_Entry(string name, Version version, int? apiLevel) => Loc.Localize("InstallerTestingTrackEntry", "{0} (v{1}, API {2})").Format(name, version, apiLevel?.ToString() ?? "?");
+
+        public static string TestingTrack_Stable => Loc.Localize("InstallerTestingTrackStable", "Stable");
+
+        public static string PluginButton_SwitchTrack => Loc.Localize("InstallerSwitchTrack", "Switch");
 
         public static string PluginButton_Working => Loc.Localize("InstallerWorking", "Working");
 

@@ -175,7 +175,7 @@ internal record PluginManifest : IPluginManifest
     /// </summary>
     [JsonIgnore]
     [Api16ToDo("Move to RemotePluginManifest")]
-    public bool IsAvailableForTesting
+    public virtual bool IsAvailableForTesting
         => this.TestingAssemblyVersion != null &&
            this.TestingAssemblyVersion > this.AssemblyVersion &&
            this.TestingDalamudApiLevel == PluginManager.DalamudApiLevel;

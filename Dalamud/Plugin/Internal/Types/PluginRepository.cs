@@ -206,6 +206,15 @@ internal class PluginRepository
             Log.Warning("The plugin {PluginName} in {RepoLink} has a testing version available, but it lacks an associated testing API. The 'TestingDalamudApiLevel' property is required.", manifest.InternalName, this.PluginMasterUrl);
         }
 
+        foreach (var track in manifest.TestingTracks ?? [])
+        {
+            if (track.DalamudApiLevel == null)
+                Log.Warning("The testing track {TrackName} of plugin {PluginName} in {RepoLink} was rejected, as it lacks the required 'DalamudApiLevel' property.", track.Name, manifest.InternalName, this.PluginMasterUrl);
+
+            if (track.AssemblyVersion == null && manifest.TestingAssemblyVersion == null)
+                Log.Warning("The testing track {TrackName} of plugin {PluginName} in {RepoLink} will not be offered, as it has no 'AssemblyVersion' and the plugin has no 'TestingAssemblyVersion' to use instead.", track.Name, manifest.InternalName, this.PluginMasterUrl);
+        }
+
         return true;
     }
 
