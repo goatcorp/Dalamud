@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -17,12 +16,13 @@ using NotSupportedException = System.NotSupportedException;
 
 namespace Dalamud.Interface.Textures.TextureWraps.Internal;
 
-/// <summary>A texture wrap that takes its buffer from the frame buffer (of swap chain).</summary>
+/// <summary>Owns a texture containing a copy of an ImGui viewport's back buffer.</summary>
 internal sealed class ViewportTextureWrap : IDalamudTextureWrap, IDeferredDisposable
 {
     private readonly string? debugName;
     private readonly LocalPlugin? ownerPlugin;
     private readonly CancellationToken cancellationToken;
+    private readonly CancellationTokenRegistration firstUpdateCancellation;
     private readonly TaskCompletionSource<IDalamudTextureWrap> firstUpdateTaskCompletionSource =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -46,6 +46,11 @@ internal sealed class ViewportTextureWrap : IDalamudTextureWrap, IDeferredDispos
         this.debugName = debugName;
         this.ownerPlugin = ownerPlugin;
         this.cancellationToken = cancellationToken;
+
+        // A canceled retry tick may never run. Leave any in-flight copy to release its own resources.
+        this.firstUpdateCancellation = cancellationToken.UnsafeRegister(
+            static (state, token) => ((TaskCompletionSource<IDalamudTextureWrap>)state!).TrySetCanceled(token),
+            this.firstUpdateTaskCompletionSource);
     }
 
     /// <summary>Finalizes an instance of the <see cref="ViewportTextureWrap"/> class.</summary>
@@ -67,130 +72,10 @@ internal sealed class ViewportTextureWrap : IDalamudTextureWrap, IDeferredDispos
     /// <inheritdoc/>
     public int Height => (int)this.desc.Height;
 
-    /// <summary>Gets the task representing the first <see cref="Update"/> call.</summary>
+    /// <summary>Gets the task for the initial viewport capture.</summary>
     public Task<IDalamudTextureWrap> FirstUpdateTask => this.firstUpdateTaskCompletionSource.Task;
 
-    /// <summary>Updates the texture from the source viewport.</summary>
-    public unsafe void Update()
-    {
-        if (this.cancellationToken.IsCancellationRequested || this.disposed)
-        {
-            this.firstUpdateTaskCompletionSource.TrySetCanceled();
-            return;
-        }
-
-        try
-        {
-            ThreadSafety.AssertMainThread();
-
-            using var backBuffer = GetImGuiViewportBackBuffer(this.args.ViewportId);
-            D3D11_TEXTURE2D_DESC newDesc;
-            backBuffer.Get()->GetDesc(&newDesc);
-
-            if (newDesc.SampleDesc.Count > 1)
-                throw new NotSupportedException("Multisampling is not expected");
-
-            using var device = default(ComPtr<ID3D11Device>);
-            backBuffer.Get()->GetDevice(device.GetAddressOf());
-
-            using var context = default(ComPtr<ID3D11DeviceContext>);
-            device.Get()->GetImmediateContext(context.GetAddressOf());
-
-            var copyBox = new D3D11_BOX
-            {
-                left = (uint)MathF.Round(newDesc.Width * this.args.Uv0.X),
-                top = (uint)MathF.Round(newDesc.Height * this.args.Uv0.Y),
-                right = (uint)MathF.Round(newDesc.Width * this.args.Uv1Effective.X),
-                bottom = (uint)MathF.Round(newDesc.Height * this.args.Uv1Effective.Y),
-                front = 0,
-                back = 1,
-            };
-
-            if (this.desc.Width != copyBox.right - copyBox.left
-                || this.desc.Height != copyBox.bottom - copyBox.top
-                || this.desc.Format != newDesc.Format)
-            {
-                var texDesc = new D3D11_TEXTURE2D_DESC
-                {
-                    Width = copyBox.right - copyBox.left,
-                    Height = copyBox.bottom - copyBox.top,
-                    MipLevels = 1,
-                    ArraySize = 1,
-                    Format = newDesc.Format,
-                    SampleDesc = new(1, 0),
-                    Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
-                    BindFlags = (uint)(D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE |
-                                       D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET),
-                    CPUAccessFlags = 0u,
-                    MiscFlags = 0u,
-                };
-
-                using var texTemp = default(ComPtr<ID3D11Texture2D>);
-                device.Get()->CreateTexture2D(&texDesc, null, texTemp.GetAddressOf()).ThrowOnError();
-
-                var rtvDesc = new D3D11_RENDER_TARGET_VIEW_DESC(
-                    texTemp,
-                    D3D11_RTV_DIMENSION.D3D11_RTV_DIMENSION_TEXTURE2D);
-                using var rtvTemp = default(ComPtr<ID3D11RenderTargetView>);
-                device.Get()->CreateRenderTargetView(
-                    (ID3D11Resource*)texTemp.Get(),
-                    &rtvDesc,
-                    rtvTemp.GetAddressOf()).ThrowOnError();
-
-                var srvDesc = new D3D11_SHADER_RESOURCE_VIEW_DESC(
-                    texTemp,
-                    D3D_SRV_DIMENSION.D3D11_SRV_DIMENSION_TEXTURE2D);
-                using var srvTemp = default(ComPtr<ID3D11ShaderResourceView>);
-                device.Get()->CreateShaderResourceView(
-                        (ID3D11Resource*)texTemp.Get(),
-                        &srvDesc,
-                        srvTemp.GetAddressOf())
-                    .ThrowOnError();
-
-                this.desc = texDesc;
-                srvTemp.Swap(ref this.srv);
-                rtvTemp.Swap(ref this.rtv);
-                texTemp.Swap(ref this.tex);
-
-                Service<TextureManager>.Get().Blame(this, this.ownerPlugin);
-                Service<TextureManager>.Get().BlameSetName(
-                    this,
-                    this.debugName ?? $"{nameof(ViewportTextureWrap)}({this.args})");
-            }
-
-            // context.Get()->CopyResource((ID3D11Resource*)this.tex.Get(), (ID3D11Resource*)backBuffer.Get());
-            context.Get()->CopySubresourceRegion(
-                (ID3D11Resource*)this.tex.Get(),
-                0,
-                0,
-                0,
-                0,
-                (ID3D11Resource*)backBuffer.Get(),
-                0,
-                &copyBox);
-
-            if (!this.args.KeepTransparency)
-            {
-                var rtvLocal = this.rtv.Get();
-                context.Get()->OMSetRenderTargets(1u, &rtvLocal, null);
-                Service<TextureManager>.Get().SimpleDrawer.StripAlpha(context.Get());
-
-                var dummy = default(ID3D11RenderTargetView*);
-                context.Get()->OMSetRenderTargets(1u, &dummy, null);
-            }
-
-            this.firstUpdateTaskCompletionSource.TrySetResult(this);
-        }
-        catch (Exception e)
-        {
-            this.firstUpdateTaskCompletionSource.TrySetException(e);
-        }
-
-        if (this.args.AutoUpdate)
-            this.QueueUpdate();
-    }
-
-    /// <summary>Queues a call to <see cref="Update"/>.</summary>
+    /// <summary>Schedules a viewport copy before or after a subsequent render through the framework queue.</summary>
     public void QueueUpdate() =>
         Service<Framework>.Get().RunOnTick(
             () =>
@@ -202,14 +87,14 @@ internal sealed class ViewportTextureWrap : IDalamudTextureWrap, IDeferredDispos
             },
             cancellationToken: this.cancellationToken);
 
-    /// <summary>Queue the texture to be disposed once the frame ends. </summary>
+    /// <summary>Queues the texture for disposal through <see cref="InterfaceManager.DeferUntilFrameRetired"/>.</summary>
     public void Dispose()
     {
         this.Dispose(true);
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Actually dispose the wrapped texture.</summary>
+    /// <summary>Releases the wrapped D3D resources.</summary>
     void IDeferredDisposable.RealDispose()
     {
         _ = this.FirstUpdateTask.Exception;
@@ -218,55 +103,175 @@ internal sealed class ViewportTextureWrap : IDalamudTextureWrap, IDeferredDispos
         this.rtv.Reset();
     }
 
-    private static unsafe ComPtr<ID3D11Texture2D> GetImGuiViewportBackBuffer(uint viewportId)
+    /// <summary>Copies the viewport during a serialized presentation callback.</summary>
+    private void Update()
     {
-        ThreadSafety.AssertMainThread();
-        var viewports = ImGui.GetPlatformIO().Viewports;
-        var viewportIndex = 0;
-        for (; viewportIndex < viewports.Size; viewportIndex++)
-        {
-            if (viewports[viewportIndex].ID == viewportId)
-                break;
-        }
+        if (this.disposed || this.cancellationToken.IsCancellationRequested)
+            return;
 
-        if (viewportIndex >= viewports.Size)
+        try
         {
-            throw new ArgumentOutOfRangeException(
-                nameof(viewportId),
-                viewportId,
-                "Could not find a viewport with the given ID.");
-        }
-
-        var texture = default(ComPtr<ID3D11Texture2D>);
-
-        Debug.Assert(viewports[0].ID == ImGui.GetMainViewport().ID, "ImGui has changed");
-        if (viewportId == viewports[0].ID)
-        {
-            var device = FFXIVClientStructs.FFXIV.Client.Graphics.Kernel.Device.Instance();
-            fixed (Guid* piid = &IID.IID_ID3D11Texture2D)
+            var backend = Service<InterfaceManager>.Get().Backend
+                          ?? throw new InvalidOperationException("The ImGui backend is not available.");
+            var textureChanged = false;
+            if (!backend.TryReadViewportBackBuffer(this.args.ViewportId, handle => textureChanged = this.UpdateFromBackBuffer(handle)))
             {
-                ((IDXGISwapChain*)device->SwapChain->DXGISwapChain)->GetBuffer(0, piid, (void**)texture.GetAddressOf())
-                    .ThrowOnError();
+                // Retry suspended captures even when automatic updates are disabled.
+                this.QueueUpdate();
+                return;
             }
+
+            // Keep tracking locks and task completion outside the backend graphics locks.
+            if (textureChanged)
+            {
+                Service<TextureManager>.Get().Blame(this, this.ownerPlugin);
+                Service<TextureManager>.Get().BlameSetName(
+                    this,
+                    this.debugName ?? $"{nameof(ViewportTextureWrap)}({this.args})");
+            }
+
+            if (this.firstUpdateTaskCompletionSource.TrySetResult(this))
+                this.firstUpdateCancellation.Unregister();
         }
-        else
+        catch (Exception e)
         {
-            // See: ImGui_Impl_DX11.ImGuiViewportDataDx11
-            var rud = (nint*)viewports[viewportIndex].RendererUserData;
-            if (rud == null || rud[0] == nint.Zero || rud[1] == nint.Zero)
-                throw new InvalidOperationException();
-
-            using var resource = default(ComPtr<ID3D11Resource>);
-            ((ID3D11RenderTargetView*)rud[1])->GetResource(resource.GetAddressOf());
-            resource.As(&texture).ThrowOnError();
+            this.firstUpdateTaskCompletionSource.TrySetException(e);
         }
 
-        return texture;
+        if (!this.FirstUpdateTask.IsCompletedSuccessfully)
+        {
+            // Cancellation or failure won the first copy, so no caller can dispose this texture.
+            this.Dispose(false);
+            GC.SuppressFinalize(this);
+            return;
+        }
+
+        if (this.args.AutoUpdate)
+            this.QueueUpdate();
+    }
+
+    /// <summary>Copies a borrowed back buffer under the backend's graphics and snapshot locks.</summary>
+    /// <param name="backBufferHandle">The texture pointer, valid only during this callback.</param>
+    /// <returns>Whether the destination texture was replaced.</returns>
+    private unsafe bool UpdateFromBackBuffer(nint backBufferHandle)
+    {
+        var backBuffer = (ID3D11Texture2D*)backBufferHandle;
+        D3D11_TEXTURE2D_DESC newDesc;
+        backBuffer->GetDesc(&newDesc);
+
+        if (newDesc.SampleDesc.Count > 1)
+            throw new NotSupportedException("Multisampling is not expected");
+
+        using var device = default(ComPtr<ID3D11Device>);
+        backBuffer->GetDevice(device.GetAddressOf());
+
+        using var context = default(ComPtr<ID3D11DeviceContext>);
+        device.Get()->GetImmediateContext(context.GetAddressOf());
+
+        var copyBox = new D3D11_BOX
+        {
+            left = (uint)MathF.Round(newDesc.Width * this.args.Uv0.X),
+            top = (uint)MathF.Round(newDesc.Height * this.args.Uv0.Y),
+            right = (uint)MathF.Round(newDesc.Width * this.args.Uv1Effective.X),
+            bottom = (uint)MathF.Round(newDesc.Height * this.args.Uv1Effective.Y),
+            front = 0,
+            back = 1,
+        };
+
+        var textureChanged = this.desc.Width != copyBox.right - copyBox.left
+                             || this.desc.Height != copyBox.bottom - copyBox.top
+                             || this.desc.Format != newDesc.Format;
+        if (textureChanged)
+        {
+            var texDesc = new D3D11_TEXTURE2D_DESC
+            {
+                Width = copyBox.right - copyBox.left,
+                Height = copyBox.bottom - copyBox.top,
+                MipLevels = 1,
+                ArraySize = 1,
+                Format = newDesc.Format,
+                SampleDesc = new(1, 0),
+                Usage = D3D11_USAGE.D3D11_USAGE_DEFAULT,
+                BindFlags = (uint)(D3D11_BIND_FLAG.D3D11_BIND_SHADER_RESOURCE |
+                                   D3D11_BIND_FLAG.D3D11_BIND_RENDER_TARGET),
+                CPUAccessFlags = 0u,
+                MiscFlags = 0u,
+            };
+
+            using var texTemp = default(ComPtr<ID3D11Texture2D>);
+            device.Get()->CreateTexture2D(&texDesc, null, texTemp.GetAddressOf()).ThrowOnError();
+
+            var rtvDesc = new D3D11_RENDER_TARGET_VIEW_DESC(
+                texTemp,
+                D3D11_RTV_DIMENSION.D3D11_RTV_DIMENSION_TEXTURE2D);
+            using var rtvTemp = default(ComPtr<ID3D11RenderTargetView>);
+            device.Get()->CreateRenderTargetView(
+                (ID3D11Resource*)texTemp.Get(),
+                &rtvDesc,
+                rtvTemp.GetAddressOf()).ThrowOnError();
+
+            var srvDesc = new D3D11_SHADER_RESOURCE_VIEW_DESC(
+                texTemp,
+                D3D_SRV_DIMENSION.D3D11_SRV_DIMENSION_TEXTURE2D);
+            using var srvTemp = default(ComPtr<ID3D11ShaderResourceView>);
+            device.Get()->CreateShaderResourceView(
+                    (ID3D11Resource*)texTemp.Get(),
+                    &srvDesc,
+                    srvTemp.GetAddressOf())
+                .ThrowOnError();
+
+            if (this.srv.Get() is not null)
+            {
+                // Retain replaced resources until snapshots stop borrowing the old SRV.
+                // Detach the fields to transfer their COM references to the retirement callback.
+                var retiredSrv = this.srv;
+                var retiredRtv = this.rtv;
+                var retiredTex = this.tex;
+                Service<InterfaceManager>.Get().DeferUntilFrameRetired(
+                    () =>
+                    {
+                        retiredSrv.Dispose();
+                        retiredRtv.Dispose();
+                        retiredTex.Dispose();
+                    });
+                this.srv.Detach();
+                this.rtv.Detach();
+                this.tex.Detach();
+            }
+
+            this.desc = texDesc;
+            srvTemp.Swap(ref this.srv);
+            rtvTemp.Swap(ref this.rtv);
+            texTemp.Swap(ref this.tex);
+        }
+
+        context.Get()->CopySubresourceRegion(
+            (ID3D11Resource*)this.tex.Get(),
+            0,
+            0,
+            0,
+            0,
+            (ID3D11Resource*)backBuffer,
+            0,
+            &copyBox);
+
+        if (!this.args.KeepTransparency)
+        {
+            var rtvLocal = this.rtv.Get();
+            context.Get()->OMSetRenderTargets(1u, &rtvLocal, null);
+            Service<TextureManager>.Get().SimpleDrawer.StripAlpha(context.Get());
+
+            var dummy = default(ID3D11RenderTargetView*);
+            context.Get()->OMSetRenderTargets(1u, &dummy, null);
+        }
+
+        return textureChanged;
     }
 
     private void Dispose(bool disposing)
     {
         this.disposed = true;
+        this.firstUpdateCancellation.Unregister();
         this.args.AutoUpdate = false;
         if (disposing)
             Service<InterfaceManager>.GetNullable()?.EnqueueDeferredDispose(this);

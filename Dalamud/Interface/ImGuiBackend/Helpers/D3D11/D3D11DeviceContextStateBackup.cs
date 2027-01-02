@@ -117,12 +117,14 @@ internal unsafe struct D3D11DeviceContextStateBackup : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     public struct RasterizerState : IDisposable
     {
-        private const int Count = TerraFX.Interop.DirectX.D3D11.D3D11_VIEWPORT_AND_SCISSORRECT_MAX_INDEX;
+        private const int Capacity = TerraFX.Interop.DirectX.D3D11.D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
 
         private ComPtr<ID3D11DeviceContext> context;
         private ComPtr<ID3D11RasterizerState> state;
-        private fixed byte viewports[24 * Count];
-        private fixed ulong scissorRects[16 * Count];
+        private uint viewportCount;
+        private uint scissorRectCount;
+        private fixed byte viewports[24 * Capacity];
+        private fixed byte scissorRects[16 * Capacity];
 
         /// <summary>
         /// Creates a new instance of <see cref="RasterizerState"/> from <paramref name="ctx"/>.
@@ -135,10 +137,12 @@ internal unsafe struct D3D11DeviceContextStateBackup : IDisposable
             state.context.Attach(ctx);
             ctx->AddRef();
             ctx->RSGetState(state.state.GetAddressOf());
-            uint n = Count;
-            ctx->RSGetViewports(&n, (D3D11_VIEWPORT*)state.viewports);
-            n = Count;
-            ctx->RSGetScissorRects(&n, (RECT*)state.scissorRects);
+
+            // Each getter replaces the buffer capacity with its own number of bound slots.
+            state.viewportCount = Capacity;
+            ctx->RSGetViewports(&state.viewportCount, (D3D11_VIEWPORT*)state.viewports);
+            state.scissorRectCount = Capacity;
+            ctx->RSGetScissorRects(&state.scissorRectCount, (RECT*)state.scissorRects);
             return state;
         }
 
@@ -152,8 +156,8 @@ internal unsafe struct D3D11DeviceContextStateBackup : IDisposable
             fixed (RasterizerState* pThis = &this)
             {
                 ctx->RSSetState(pThis->state);
-                ctx->RSSetViewports(Count, (D3D11_VIEWPORT*)pThis->viewports);
-                ctx->RSSetScissorRects(Count, (RECT*)pThis->scissorRects);
+                ctx->RSSetViewports(pThis->viewportCount, (D3D11_VIEWPORT*)pThis->viewports);
+                ctx->RSSetScissorRects(pThis->scissorRectCount, (RECT*)pThis->scissorRects);
 
                 pThis->context.Dispose();
                 pThis->state.Dispose();
@@ -218,6 +222,7 @@ internal unsafe struct D3D11DeviceContextStateBackup : IDisposable
             {
                 ctx->OMSetBlendState(pThis->blendState, pThis->blendFactor, pThis->sampleMask);
                 ctx->OMSetDepthStencilState(pThis->depthStencilState, pThis->stencilRef);
+                // Render targets and UAVs share output slots; trim null bounds without overlapping their ranges.
                 var rtvc = (uint)RtvCount;
                 while (rtvc > 0 && pThis->rtvs[rtvc - 1] == 0)
                     rtvc--;
@@ -228,17 +233,26 @@ internal unsafe struct D3D11DeviceContextStateBackup : IDisposable
 
                 var uavc = (uint)this.uavCount;
                 while (uavc > uavlb && pThis->uavs[uavc - 1] == 0)
-                    uavlb--;
+                    uavc--;
                 uavc -= uavlb;
 
-                ctx->OMSetRenderTargetsAndUnorderedAccessViews(
-                    rtvc,
-                    (ID3D11RenderTargetView**)pThis->rtvs,
-                    pThis->dsv,
-                    uavc == 0 ? 0 : uavlb,
-                    uavc,
-                    uavc == 0 ? null : (ID3D11UnorderedAccessView**)pThis->uavs,
-                    null);
+                if (uavc == 0)
+                {
+                    // The combined setter requires UAVStartSlot >= NumRTVs even for an empty UAV range.
+                    ctx->OMSetRenderTargets(rtvc, (ID3D11RenderTargetView**)pThis->rtvs, pThis->dsv);
+                }
+                else
+                {
+                    // The UAV pointer starts at the first restored slot, matching UAVStartSlot.
+                    ctx->OMSetRenderTargetsAndUnorderedAccessViews(
+                        rtvc,
+                        (ID3D11RenderTargetView**)pThis->rtvs,
+                        pThis->dsv,
+                        uavlb,
+                        uavc,
+                        (ID3D11UnorderedAccessView**)pThis->uavs + uavlb,
+                        null);
+                }
 
                 this.context.Reset();
                 this.blendState.Reset();

@@ -32,6 +32,7 @@ internal abstract class SharedImmediateTexture
     private long selfReferenceExpiry;
     private CancellationTokenSource? cancellationTokenSource;
     private NotOwnedTextureWrap? nonOwningWrap;
+    private Action? releaseRenderReference;
 
     /// <summary>Initializes a new instance of the <see cref="SharedImmediateTexture"/> class.</summary>
     /// <param name="sourcePathForDebug">Name of the underlying resource.</param>
@@ -370,8 +371,9 @@ internal abstract class SharedImmediateTexture
             if (exp == SelfReferenceExpiryExpired)
                 _ = this.AddRef();
 
-            // Release the reference for rendering, after rendering ImGui.
-            Service<InterfaceManager>.Get().EnqueueDeferredDispose(this);
+            // Only the main thread binds this action. Each lookup still owns a separate rendering reference.
+            this.releaseRenderReference ??= ((IDisposable)this).Dispose;
+            Service<InterfaceManager>.Get().DeferUntilFrameRetired(this.releaseRenderReference);
 
             var uw = this.UnderlyingWrap;
             if (uw?.IsCompletedSuccessfully is true)
